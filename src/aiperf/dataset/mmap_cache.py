@@ -831,6 +831,16 @@ def _settings_payload_from_run(run: BenchmarkRun) -> dict[str, object]:
         # key the cache or a warm entry silently serves the other mode.
         "ignore_trace_delays": getattr(dataset, "ignore_trace_delays", False),
         "use_think_time_only": getattr(dataset, "use_think_time_only", False),
+        # Per-session model assignment bakes each session's model into its
+        # cached turns, and the selection strategy/weights pick that model.
+        "model_per_session": (
+            {
+                "strategy": str(cfg.models.strategy),
+                "weights": [item.weight for item in cfg.models.items],
+            }
+            if getattr(dataset, "model_per_session", False)
+            else None
+        ),
         "inter_turn_delay_cap_seconds": getattr(
             dataset, "inter_turn_delay_cap_seconds", None
         ),

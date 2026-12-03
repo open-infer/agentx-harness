@@ -206,6 +206,31 @@ Practical implications:
 
 The mapping is rebuilt for every trace independently, so a corpus with mixed-model and single-model traces all work side-by-side under one `--model` set.
 
+### Per-Session Model Assignment
+
+Pass `--model-per-session` to assign whole sessions to models instead. Every
+request of a session (the root trace and all its subagents) goes to one
+`--model`, whatever models the trace recorded, and `--model-selection-strategy`
+picks that model per session:
+
+| Strategy | Session model |
+| --- | --- |
+| `round_robin` (default) | The n-th loaded trace gets `--model` n mod len(models). |
+| `random` | Uniform choice keyed by `--random-seed` and the trace id, so a trace keeps its model across runs with the same seed. |
+| `weighted` | Like `random`, in proportion to the configured model weights (set `models.strategy: weighted` and a `weight` per item in a YAML config). |
+
+```bash
+aiperf profile \
+    --model model-a,model-b \
+    --model-per-session \
+    --model-selection-strategy random \
+    --random-seed 42 \
+    ...
+```
+
+The assignment is made per trace at load time, so a recycled replay of a trace
+goes to the same model as its first replay.
+
 ---
 
 ## What Gets Replayed

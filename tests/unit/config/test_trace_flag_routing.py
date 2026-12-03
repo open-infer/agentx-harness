@@ -167,6 +167,25 @@ class TestTraceDelayFlagRouting:
         "cli_factory_id",
         [param("file", id="file"), param("public", id="public_weka_hf")],
     )
+    def test_model_per_session_routes(
+        self, trace_jsonl: Path, cli_factory_id: str
+    ) -> None:
+        def _cli() -> CLIConfig:
+            return (
+                _file_cli(trace_jsonl, model_per_session=True)
+                if cli_factory_id == "file"
+                else _public_cli(model_per_session=True)
+            )
+
+        out = build_dataset(_cli())
+        assert out.get("model_per_session") is True
+        ds = convert_cli_to_aiperf(_cli()).benchmark.datasets[0]
+        assert ds.model_per_session is True
+
+    @pytest.mark.parametrize(
+        "cli_factory_id",
+        [param("file", id="file"), param("public", id="public_weka_hf")],
+    )
     def test_trace_idle_gap_cap_routes(
         self, trace_jsonl: Path, cli_factory_id: str
     ) -> None:

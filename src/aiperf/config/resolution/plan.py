@@ -342,6 +342,11 @@ class ResolvedConfig(BaseModel):
         description="DCGM field-to-metric-name mappings from custom CSV. "
         "Cached to avoid re-parsing in child processes.",
     )
+    verified_corpus_sha256: str | None = Field(
+        default=None,
+        description="The default file dataset's content hash, set only after "
+        "it matched the configured corpus_sha256 pin.",
+    )
     dataset_types: dict[str, CustomDatasetType] | None = Field(
         default=None,
         description="Detected CustomDatasetType per file-based dataset name. "

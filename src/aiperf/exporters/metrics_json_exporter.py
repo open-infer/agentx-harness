@@ -85,10 +85,15 @@ class MetricsJsonExporter(MetricsBaseExporter):
             warmup_metrics=prepared_warmup_metrics or None,
         )
 
-        from aiperf.dataset.provenance import public_dataset_provenance
+        from aiperf.dataset.provenance import (
+            pinned_corpus_provenance,
+            public_dataset_provenance,
+        )
 
         run_metadata: dict[str, object] = {}
-        dataset = public_dataset_provenance(self._cfg)
+        dataset = public_dataset_provenance(self._cfg) or pinned_corpus_provenance(
+            self._cfg
+        )
         if dataset is not None:
             run_metadata["dataset"] = dataset
         metric_duration_coverage = getattr(

@@ -46,3 +46,20 @@ def public_dataset_provenance(cfg: BenchmarkConfig) -> dict[str, object] | None:
     if dataset.entries_explicit:
         provenance["num_dataset_entries"] = dataset.entries
     return provenance
+
+
+def pinned_corpus_provenance(cfg: BenchmarkConfig) -> dict[str, object] | None:
+    """Return the path and content hash of a ``corpus_sha256``-pinned file dataset.
+
+    The DatasetResolver aborts a run whose files do not match the pin, so a
+    run that reaches export ran on exactly this corpus. Returns None when no
+    pin is set.
+    """
+    corpus_sha256 = getattr(cfg, "corpus_sha256", None)
+    if corpus_sha256 is None:
+        return None
+    return {
+        "source_type": "file",
+        "path": str(cfg.get_default_dataset().path),
+        "sha256": corpus_sha256,
+    }

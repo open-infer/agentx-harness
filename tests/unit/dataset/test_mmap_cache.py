@@ -951,10 +951,10 @@ class TestHashDirContents:
     def test_hash_input_path_routes_dir_and_file(self, tmp_path: Path) -> None:
         corpus = self._make_corpus(tmp_path)
         single = corpus / "a.jsonl"
-        assert mmap_cache._hash_input_path(corpus) == mmap_cache.hash_dir_contents(
+        assert mmap_cache.hash_input_path(corpus) == mmap_cache.hash_dir_contents(
             corpus
         )
-        assert mmap_cache._hash_input_path(single) == mmap_cache.hash_file_bytes(single)
+        assert mmap_cache.hash_input_path(single) == mmap_cache.hash_file_bytes(single)
 
     def test_compute_cache_key_accepts_directory_input(self, tmp_path: Path) -> None:
         corpus_a = self._make_corpus(tmp_path)

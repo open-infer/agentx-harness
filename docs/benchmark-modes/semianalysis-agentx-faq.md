@@ -210,10 +210,9 @@ pins like `061526` remain accepted for reproducibility). You select one with
 `--public-dataset`. The AgentX scenario stamps `submission_valid: true` only for
 pinned SemiAnalysis `*_weka_*` public corpora and `weka_hf` pinned to the
 `semianalysisai/cc-traces-weka-062126` HuggingFace repo. Local `weka_trace`
-directories (`--custom-dataset-type weka_trace`) are format-compatible for
-offline smoke tests but require `--unsafe-override` under the scenario
-(`submission_valid: false`) — AIPerf cannot fingerprint an arbitrary local
-dir as the public corpus. Under the scenario, `weka_hf` rejects any
+directories (`--custom-dataset-type weka_trace`) require `--corpus-sha256`
+pinning their content (verified at startup and recorded in the export's
+`metadata.dataset`) or `--unsafe-override` (`submission_valid: false`). Under the scenario, `weka_hf` rejects any
 other `--hf-weka-dataset` value; outside the scenario lock, `weka_hf` accepts any compatible Weka
 dataset.
 
@@ -506,7 +505,7 @@ Both are first-class via `--public-dataset`: the AgentX scenario accepts the ful
 variants of every date-pinned corpus it allows. Under the scenario,
 `weka_hf` is pinned only to the full-context HF repo (`semianalysisai/cc-traces-weka-062126`); a
 256k-capped corpus must use `--public-dataset …_256k` — `--hf-weka-dataset …-256k` is rejected.
-Local `weka_trace` dirs need `--unsafe-override` and stamp `submission_valid: false`.
+Local `weka_trace` dirs need `--corpus-sha256` (a verified content pin) or `--unsafe-override` (`submission_valid: false`).
 The `_256k` build is not a degraded mode — it's the right dataset for a 256k server.
 
 ### Q: How does `_256k` differ from just passing `--max-context-length`?
@@ -795,7 +794,7 @@ the context-overflow bound is evaluated during the run.
 | Locked rule | Enforced value | What violates it | Effect |
 |---|---|---|---|
 | Agentic-replay timing | Recorded timing replayed; no request-rate knob | Forcing as-fast-as-possible or a request-rate/schedule mode | Refuses to start (or `submission_valid: false` via `--unsafe-override`) |
-| SemiAnalysis corpus | A pinned `*_weka_*` `--public-dataset` alias, or `weka_hf` pinned to `semianalysisai/cc-traces-weka-062126` | A non-pinned dataset, local `weka_trace`, or another `--hf-weka-dataset` under the scenario; omitting a dataset entirely (CLI synthetic default) | Explicit wrong / unpinned loader: refuses to start (or `submission_valid: false` via `--unsafe-override`). Missing/synthetic: always refuses — `--unsafe-override` cannot bypass |
+| SemiAnalysis corpus | A pinned `*_weka_*` `--public-dataset` alias, or `weka_hf` pinned to `semianalysisai/cc-traces-weka-062126` | A non-pinned dataset, local `weka_trace` without `--corpus-sha256`, or another `--hf-weka-dataset` under the scenario; omitting a dataset entirely (CLI synthetic default) | Explicit wrong / unpinned loader: refuses to start (or `submission_valid: false` via `--unsafe-override`). Missing/synthetic: always refuses — `--unsafe-override` cannot bypass |
 | `ignore_eos` | Injected `ignore_eos=true` | Explicit `ignore_eos=false` | Refuses to start (or `submission_valid: false` via `--unsafe-override`) |
 | Streaming | `--streaming` auto-enabled | Explicit `--no-streaming` | Refuses to start (or `submission_valid: false` via `--unsafe-override`) |
 | Honored trace delays | Recorded think-time gaps are preserved; `--trace-idle-gap-cap-seconds` may bound observed whole-tree runtime idle without rewriting them | `--ignore-trace-delays` or `--inter-turn-delay-cap-seconds` | Refuses to start (or `submission_valid: false` via `--unsafe-override`) |

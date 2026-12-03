@@ -271,5 +271,6 @@ SCENARIO_FIELDS: frozenset[str] = frozenset(
     {
         "scenario",
         "unsafe_override",
+        "corpus_sha256",
     }
 )

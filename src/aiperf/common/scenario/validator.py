@@ -461,24 +461,32 @@ def _apply_require_loader(
 
     # AgentX submission_valid requires a pinned corpus identity. Public-dataset
     # aliases are pinned by name; weka_hf is pinned to a known HF repo below.
-    # Local weka_trace only proves format compatibility — any directory of
-    # Weka-shaped JSON passes — so it cannot stamp submission_valid=true.
-    if spec.name in _AGENTX_SCENARIOS and detected == _WEKA_TRACE_LOADER:
+    # Local weka_trace only proves format compatibility -- any directory of
+    # Weka-shaped JSON passes -- unless --corpus-sha256 pins its bytes and the
+    # DatasetResolver verified them.
+    pinned = (
+        run.cfg.corpus_sha256 is not None
+        and run.resolved.verified_corpus_sha256 == run.cfg.corpus_sha256
+    )
+    if spec.name in _AGENTX_SCENARIOS and detected == _WEKA_TRACE_LOADER and pinned:
+        applied.append("pinned_corpus")
+    elif spec.name in _AGENTX_SCENARIOS and detected == _WEKA_TRACE_LOADER:
         violations.append(
             ScenarioViolation(
                 flag="--custom-dataset-type / --input-file",
                 current_value="weka_trace (local, unpinned)",
                 required_value=(
-                    "pinned --public-dataset alias or "
-                    f"--hf-weka-dataset {_AGENTX_WEKA_HF_REPO}"
+                    "pinned --public-dataset alias, "
+                    f"--hf-weka-dataset {_AGENTX_WEKA_HF_REPO}, or --corpus-sha256"
                 ),
                 message=(
                     f"scenario {spec.name!r} cannot verify corpus identity for a "
                     "local weka_trace directory; use a with-subagents "
-                    "--public-dataset alias or "
-                    f"--hf-weka-dataset {_AGENTX_WEKA_HF_REPO} for "
-                    "submission_valid=true, or pass --unsafe-override for "
-                    "offline smoke tests (submission_valid=false)"
+                    "--public-dataset alias, "
+                    f"--hf-weka-dataset {_AGENTX_WEKA_HF_REPO}, or pin the local "
+                    "corpus with --corpus-sha256 for submission_valid=true, or "
+                    "pass --unsafe-override for offline smoke tests "
+                    "(submission_valid=false)"
                 ),
             )
         )

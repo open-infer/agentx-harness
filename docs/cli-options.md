@@ -1140,6 +1140,10 @@ Lock all benchmark invariants for a named scenario ('agentx' or 'inferencex-agen
 Convert scenario lock errors to warnings; stamps submission_valid=false in the aggregate output. No-op without --scenario.
 <br/>_Flag (no value required)_
 
+#### `--corpus-sha256` `<str>`
+
+Pin the --input-file trace corpus (file or directory) to this lowercase hex SHA-256 content hash. Verified before the run starts; a mismatch aborts the run and reports the actual hash. A file hashes as its bytes; a directory hashes every file beneath it, in sorted path order, as its relative POSIX path, a NUL byte, its bytes and a NUL byte. A verified pin lets --scenario accept a local weka_trace corpus without --unsafe-override, and is recorded in the profile export's dataset metadata.
+
 ### Warmup
 
 #### `--warmup-request-count`, `--num-warmup-requests` `<int>`
@@ -2702,6 +2706,10 @@ Lock all benchmark invariants for a named scenario ('agentx' or 'inferencex-agen
 
 Convert scenario lock errors to warnings; stamps submission_valid=false in the aggregate output. No-op without --scenario.
 <br/>_Flag (no value required)_
+
+#### `--corpus-sha256` `<str>`
+
+Pin the --input-file trace corpus (file or directory) to this lowercase hex SHA-256 content hash. Verified before the run starts; a mismatch aborts the run and reports the actual hash. A file hashes as its bytes; a directory hashes every file beneath it, in sorted path order, as its relative POSIX path, a NUL byte, its bytes and a NUL byte. A verified pin lets --scenario accept a local weka_trace corpus without --unsafe-override, and is recorded in the profile export's dataset metadata.
 
 ### Warmup
 

@@ -293,7 +293,7 @@ def hash_dir_contents(path: Path) -> str:
     return h.hexdigest()
 
 
-def _hash_input_path(path: Path) -> str:
+def hash_input_path(path: Path) -> str:
     """Return a content digest for ``path`` (file or directory)."""
     return hash_dir_contents(path) if path.is_dir() else hash_file_bytes(path)
 
@@ -343,7 +343,7 @@ def compute_cache_key(
     payload: dict[str, object] = {
         "v": MANIFEST_VERSION,
         "input_file_sha256": (
-            _hash_input_path(input_file) if input_file is not None else None
+            hash_input_path(input_file) if input_file is not None else None
         ),
         "input_file_name": input_file.name if input_file is not None else None,
         "public_dataset": public_dataset,

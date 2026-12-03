@@ -428,6 +428,34 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
         ),
     ]
 
+    profiling_start_at: Annotated[
+        float | None,
+        Field(
+            allow_inf_nan=False,
+            default=None,
+            gt=0,
+            description="Unix epoch seconds (fractional) at which the first "
+            "profiling phase starts. After warmup the run holds until this "
+            "wall-clock instant, so several processes given the same value start "
+            "profiling together. A run that reaches the hold later than this plus "
+            "``profiling_start_grace_period`` fails rather than starting late. "
+            "None starts profiling as soon as warmup ends.",
+        ),
+    ]
+
+    profiling_start_grace_period: Annotated[
+        float | None,
+        Field(
+            allow_inf_nan=False,
+            default=None,
+            ge=0,
+            description="Seconds past ``profiling_start_at`` that the run may "
+            "still reach the profiling hold and start at once (late by that "
+            "much). Requires ``profiling_start_at``. None means 0: any lateness "
+            "fails the run.",
+        ),
+    ]
+
     # ==========================================================================
     # VALIDATORS
     # ==========================================================================
@@ -633,6 +661,19 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
                 f"never reach the wire. Supported endpoint types: {supported}."
             )
 
+        return self
+
+    @model_validator(mode="after")
+    def validate_profiling_start_grace_period(self) -> Self:
+        """A profiling-start grace period needs a profiling start instant."""
+        if (
+            self.profiling_start_grace_period is not None
+            and self.profiling_start_at is None
+        ):
+            raise ValueError(
+                "profiling_start_grace_period (--profiling-start-grace-period) "
+                "requires profiling_start_at (--profiling-start-at)."
+            )
         return self
 
     @model_validator(mode="after")
@@ -1107,6 +1148,22 @@ class AIPerfConfig(BaseConfig):
                 "adaptive_search sweeps cannot be combined with adaptive_scale "
                 f"phases: {adaptive_phases}. Use either the outer adaptive_search "
                 "sweep or per-phase adaptive_scale, not both."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _reject_profiling_start_at_with_multiple_runs(self) -> Self:
+        """One absolute profiling start instant only fits a single run.
+
+        Every later run of a sweep or multi-run would reach its hold after the
+        instant and fail, hours into the plan; reject the combination up front.
+        """
+        if self.benchmark.profiling_start_at is None:
+            return self
+        if self.sweep is not None or self.multi_run.num_runs > 1:
+            raise ValueError(
+                "profiling_start_at (--profiling-start-at) needs a single run; "
+                "it cannot be combined with a sweep or multi_run.num_runs > 1."
             )
         return self
 

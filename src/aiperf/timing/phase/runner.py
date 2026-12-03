@@ -27,6 +27,10 @@ from aiperf.timing.branch_orchestrator import BranchOrchestrator
 from aiperf.timing.phase.lifecycle import PhaseLifecycle
 from aiperf.timing.phase.progress_tracker import PhaseProgressTracker
 from aiperf.timing.phase.stop_conditions import StopConditionChecker
+from aiperf.timing.profiling_start import (
+    ProfilingStartConfig,
+    wait_for_profiling_start,
+)
 from aiperf.timing.ramping import Ramper, RamperConfig, RampType
 from aiperf.timing.rate_series import RateSeriesController
 from aiperf.timing.replay_dependencies import ReplayBarrierCoordinator
@@ -100,6 +104,7 @@ class PhaseRunner(TaskManagerMixin):
         branch_orchestrator: BranchOrchestrator | None = None,
         run: BenchmarkRun | None = None,
         session_tree_registry: SessionTreeRegistry | None = None,
+        profiling_start: ProfilingStartConfig | None = None,
         **kwargs,
     ) -> None:
         """Initialize phase runner.
@@ -124,6 +129,9 @@ class PhaseRunner(TaskManagerMixin):
             session_tree_registry: Optional per-tree session-slot ledger
                 (AGENTIC_REPLAY only). Passed into the orchestrator + issuer +
                 released at phase teardown via ``release_all``.
+            profiling_start: Optional wall-clock instant to hold this phase
+                until, after setup and before it starts
+                (``--profiling-start-at``).
         """
         super().__init__(**kwargs)
         self._config = config
@@ -131,6 +139,7 @@ class PhaseRunner(TaskManagerMixin):
         self._branch_orchestrator = branch_orchestrator
         self._run = run
         self._session_tree_registry = session_tree_registry
+        self._profiling_start = profiling_start
         self._cache_warmup_enabled = (
             isinstance(
                 getattr(config, "agentic_cache_warmup_duration_sec", None),
@@ -589,6 +598,8 @@ class PhaseRunner(TaskManagerMixin):
             timeout=Environment.SERVICE.START_TIMEOUT
         )
 
+        await self._hold_for_profiling_start()
+
         self._create_rampers(strategy)
 
         self._baseline_start_ns = self._capture_baseline_boundary(
@@ -669,6 +680,22 @@ class PhaseRunner(TaskManagerMixin):
             self._report_warmup_failures(strategy)
 
         return self._create_final_stats()
+
+    async def _hold_for_profiling_start(self) -> None:
+        """Hold the phase start until ``--profiling-start-at``; fail if past grace."""
+        start = self._profiling_start
+        if start is None:
+            return
+        self.notice(
+            f"Holding {self._config.phase} start until {start.start_at:.3f} "
+            f"(grace {start.grace_period_sec:g} s)"
+        )
+        lateness = await wait_for_profiling_start(start)
+        if lateness > 0:
+            self.warning(
+                f"Starting {self._config.phase} {lateness:.3f} s after "
+                f"--profiling-start-at, within the {start.grace_period_sec:g} s grace"
+            )
 
     def _create_final_stats(self) -> CreditPhaseStats:
         return self._progress.create_stats_with_baseline_window(

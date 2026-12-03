@@ -204,3 +204,27 @@ def test_otel_secondary_flag_without_any_url_still_errors(base_yaml: Path) -> No
 # ---------------------------------------------------------------------------
 # Endpoint probes: reset-kv-cache and server-profiler
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# --profiling-start-at
+# ---------------------------------------------------------------------------
+
+
+def test_profiling_start_flags_route(base_yaml: Path) -> None:
+    resolved = resolve_config(
+        cli(profiling_start_at=1_800_000_000.25, profiling_start_grace_period=0.5),
+        base_yaml,
+    )
+    assert resolved.benchmark.profiling_start_at == 1_800_000_000.25
+    assert resolved.benchmark.profiling_start_grace_period == 0.5
+
+
+def test_profiling_start_flags_route_without_config_file() -> None:
+    from aiperf.config.flags.converter import convert_cli_to_aiperf
+
+    config = convert_cli_to_aiperf(
+        cli(model_names=["m"], profiling_start_at=1_800_000_000.25)
+    )
+    assert config.benchmark.profiling_start_at == 1_800_000_000.25
+    assert config.benchmark.profiling_start_grace_period is None

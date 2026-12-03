@@ -30,6 +30,7 @@ def _build_run(
     extra: dict[str, Any] | None = None,
     duration: Any = 1800,
     profiling_overrides: dict[str, Any] | None = None,
+    body_overrides: dict[str, Any] | None = None,
 ) -> BenchmarkRun:
     """Construct a BenchmarkRun for a weka public dataset under the scenario."""
     if dataset is None:
@@ -66,6 +67,8 @@ def _build_run(
         body["scenario"] = scenario
     if unsafe_override:
         body["unsafe_override"] = True
+    if body_overrides:
+        body.update(body_overrides)
 
     cfg = BenchmarkConfig.model_validate(body)
     return BenchmarkRun(
@@ -99,6 +102,22 @@ def test_clean_weka_public_dataset_through_resolver_chain() -> None:
     assert isinstance(outcome, ScenarioOutcome)
     assert outcome.submission_valid is True
     assert "timing_mode" in outcome.applied_locks
+
+
+@pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
+def test_profiling_start_at_is_valid_under_agentic_scenarios(scenario: str) -> None:
+    run = _build_run(
+        scenario=scenario,
+        extra={"ignore_eos": True},
+        body_overrides={
+            "profiling_start_at": 1_800_000_000.0,
+            "profiling_start_grace_period": 1.0,
+        },
+    )
+    outcome = apply_scenario(run)
+    assert outcome.violations == []
+    assert outcome.submission_valid is True
+    assert run.cfg.profiling_start_at == 1_800_000_000.0
 
 
 @pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])

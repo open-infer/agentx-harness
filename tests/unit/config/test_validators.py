@@ -15,6 +15,7 @@ structurally.
 from __future__ import annotations
 
 import pytest
+from pytest import param
 
 from aiperf.config.config import AIPerfConfig
 
@@ -306,3 +307,41 @@ def test_session_arrival_rate_with_agentic_scenario_accepted() -> None:
         phases=_agentic_phase(session_arrival_rate=1.0),
     )
     assert cfg.benchmark.get_profiling_phases()[0].session_arrival_rate == 1.0
+
+
+# ---------------------------------------------------------------------------
+# profiling_start_at -- one absolute start instant only fits one run.
+# ---------------------------------------------------------------------------
+
+
+def test_profiling_start_at_accepted_on_single_run() -> None:
+    cfg = _make(profiling_start_at=1_800_000_000.5, profiling_start_grace_period=2.0)
+    assert cfg.benchmark.profiling_start_at == 1_800_000_000.5
+    assert cfg.benchmark.profiling_start_grace_period == 2.0
+
+
+def test_profiling_start_grace_period_requires_start_at() -> None:
+    with pytest.raises(ValueError, match="requires profiling_start_at"):
+        _make(profiling_start_grace_period=2.0)
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        param({"multi_run": {"num_runs": 3}}, id="multi-run"),
+        param(
+            {
+                "sweep": {
+                    "type": "grid",
+                    "parameters": {"phases.profiling.concurrency": [1, 2]},
+                }
+            },
+            id="sweep",
+        ),
+    ],
+)  # fmt: skip
+def test_profiling_start_at_rejected_with_more_than_one_run(
+    envelope: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="single run"):
+        _make(profiling_start_at=1_800_000_000.0, **envelope)

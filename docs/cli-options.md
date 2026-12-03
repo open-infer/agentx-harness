@@ -1144,6 +1144,16 @@ Hard ceiling (seconds) for observed runtime idle time within each AgentX traject
 AGENTIC_REPLAY only: maximum time in seconds the replay may remain globally idle while future requests are scheduled. When no requests are in flight or ready, all pending request timers shift earlier uniformly so the next request arrives within this limit. Per-trace timing is otherwise preserved. None disables the cap.
 <br/>_Constraints: ≥ 0.0_
 
+#### `--profiling-start-at` `<float>`
+
+Unix epoch seconds (fractional) at which profiling starts. After warmup completes, the run holds the profiling phase until this wall-clock instant, so several `aiperf profile` processes given the same value start profiling together. If warmup ends after the instant plus --profiling-start-grace-period, the run fails with an error naming how late it was instead of starting late. The achieved start is recorded under `metadata.profiling_start` in the JSON export. Requires a single run (no sweep or multi-run).
+<br/>_Constraints: > 0_
+
+#### `--profiling-start-grace-period` `<float>`
+
+Seconds past --profiling-start-at that warmup may end and profiling still start, immediately and late by that much. Defaults to 0: any lateness fails the run. Requires --profiling-start-at.
+<br/>_Constraints: ≥ 0_
+
 ### Scenario
 
 #### `--scenario` `<str>`
@@ -2725,6 +2735,16 @@ Hard ceiling (seconds) for observed runtime idle time within each AgentX traject
 
 AGENTIC_REPLAY only: maximum time in seconds the replay may remain globally idle while future requests are scheduled. When no requests are in flight or ready, all pending request timers shift earlier uniformly so the next request arrives within this limit. Per-trace timing is otherwise preserved. None disables the cap.
 <br/>_Constraints: ≥ 0.0_
+
+#### `--profiling-start-at` `<float>`
+
+Unix epoch seconds (fractional) at which profiling starts. After warmup completes, the run holds the profiling phase until this wall-clock instant, so several `aiperf profile` processes given the same value start profiling together. If warmup ends after the instant plus --profiling-start-grace-period, the run fails with an error naming how late it was instead of starting late. The achieved start is recorded under `metadata.profiling_start` in the JSON export. Requires a single run (no sweep or multi-run).
+<br/>_Constraints: > 0_
+
+#### `--profiling-start-grace-period` `<float>`
+
+Seconds past --profiling-start-at that warmup may end and profiling still start, immediately and late by that much. Defaults to 0: any lateness fails the run. Requires --profiling-start-at.
+<br/>_Constraints: ≥ 0_
 
 ### Scenario
 

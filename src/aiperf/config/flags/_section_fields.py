@@ -59,6 +59,7 @@ INPUT_FIELDS: frozenset[str] = frozenset(
         "hf_weka_dataset",
         "ignore_trace_delays",
         "max_context_length",
+        "model_per_session",
         "public_dataset",
         "random_seed",
         "use_think_time_only",

@@ -79,6 +79,9 @@ def make_weka_run(
     fixed_schedule_start_offset: int | None = None,
     fixed_schedule_end_offset: int | None = None,
     random_seed: int | None = 0,
+    model_per_session: bool = False,
+    model_selection_strategy: str | None = None,
+    model_weights: tuple[float, ...] | None = None,
 ):
     """Build a real v2 ``BenchmarkRun`` for WekaTraceLoader unit tests.
 
@@ -94,7 +97,16 @@ def make_weka_run(
     """
     from aiperf.config import BenchmarkConfig, BenchmarkRun
 
-    models = list(model_names)
+    models: list | dict = list(model_names)
+    if model_selection_strategy is not None:
+        weights = model_weights or (None,) * len(model_names)
+        models = {
+            "strategy": model_selection_strategy,
+            "items": [
+                {"name": name, "weight": weight}
+                for name, weight in zip(model_names, weights, strict=True)
+            ],
+        }
     synthesis: dict = {}
     if max_isl is not None:
         synthesis["max_isl"] = max_isl
@@ -123,6 +135,8 @@ def make_weka_run(
         dataset["ignore_trace_delays"] = ignore_trace_delays
     if use_think_time_only:
         dataset["use_think_time_only"] = use_think_time_only
+    if model_per_session:
+        dataset["model_per_session"] = model_per_session
     if inter_turn_delay_cap_seconds is not None:
         dataset["inter_turn_delay_cap_seconds"] = inter_turn_delay_cap_seconds
     if trace_idle_gap_cap_seconds is not None:

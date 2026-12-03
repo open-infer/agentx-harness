@@ -519,6 +519,11 @@ Strip per-turn timestamps and inter-turn delays from trace datasets at load time
 For weka_trace inputs, emit Turn.delay using only the recorded per-request `think_time` (client-side delay before each request) instead of the full `t_curr - t_prev` inter-request delta. Compresses replay wall time against zero-latency mocks because the recorded `api_time` portion of each gap is dropped. Mirrors kv-cache-tester's default `--timing-strategy think-only`. Falls back to the full delta for turns whose recorded `think_time` is null. Mutually exclusive with `--ignore-trace-delays`. No effect on non-weka trace loaders.
 <br/>_Flag (no value required)_
 
+#### `--model-per-session`
+
+For weka trace inputs, send every request of a session (the root trace and all its subagents) to one --model, chosen per session by --model-selection-strategy: round_robin over the loaded traces in order, random seeded by --random-seed, or weighted by the configured model weights. By default each trace's recorded models map onto the --model list by first appearance. No effect on non-weka trace loaders.
+<br/>_Flag (no value required)_
+
 #### `--max-context-length` `<int>`
 
 Maximum peak prompt+output context length (tokens) per Weka root trace. Weka loaders (--custom-dataset-type weka_trace or a weka --public-dataset) drop whole traces whose *recorded* peak exceeds this ceiling at load time (filter-then-cap before --num-dataset-entries). Not a DatasetManager tokenize filter; rejected for non-Weka formats.
@@ -2090,6 +2095,11 @@ Strip per-turn timestamps and inter-turn delays from trace datasets at load time
 #### `--use-think-time-only`
 
 For weka_trace inputs, emit Turn.delay using only the recorded per-request `think_time` (client-side delay before each request) instead of the full `t_curr - t_prev` inter-request delta. Compresses replay wall time against zero-latency mocks because the recorded `api_time` portion of each gap is dropped. Mirrors kv-cache-tester's default `--timing-strategy think-only`. Falls back to the full delta for turns whose recorded `think_time` is null. Mutually exclusive with `--ignore-trace-delays`. No effect on non-weka trace loaders.
+<br/>_Flag (no value required)_
+
+#### `--model-per-session`
+
+For weka trace inputs, send every request of a session (the root trace and all its subagents) to one --model, chosen per session by --model-selection-strategy: round_robin over the loaded traces in order, random seeded by --random-seed, or weighted by the configured model weights. By default each trace's recorded models map onto the --model list by first appearance. No effect on non-weka trace loaders.
 <br/>_Flag (no value required)_
 
 #### `--max-context-length` `<int>`

@@ -654,6 +654,20 @@ class CLIConfig(BaseConfig):
         ),
     ] = False
 
+    model_per_session: Annotated[
+        bool,
+        Field(
+            description="For weka trace inputs, send every request of a session (the root trace and all its subagents) "
+            "to one --model, chosen per session by --model-selection-strategy: round_robin over the loaded traces in "
+            "order, random seeded by --random-seed, or weighted by the configured model weights. By default each "
+            "trace's recorded models map onto the --model list by first appearance. No effect on non-weka trace loaders.",
+        ),
+        CLIParameter(
+            name=("--model-per-session",),
+            group=Groups.INPUT,
+        ),
+    ] = False
+
     max_context_length: Annotated[
         int | None,
         Field(

@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """WekaTraceLoader rewrites each request's ``model`` to ``endpoint.model_names`` via a per-trace deterministic mapping (always-on, no flag)."""
 
+from collections import Counter
+
+import pytest
+
+from aiperf.common.enums import ModelSelectionStrategy
 from aiperf.dataset.loader.weka_trace import WekaTraceLoader
 from aiperf.dataset.loader.weka_trace_models import (
     WekaTrace,
@@ -307,3 +312,136 @@ def test_loader_modulo_wrap_collapses_to_single_configured(tmp_path, monkeypatch
     for c in convs:
         for t in c.turns:
             assert t.model == "ONLY"
+
+
+# Per-session model assignment (``model_per_session``)
+
+
+def _session_loader(*, model_names, strategy, weights=None, seed=0):
+    loader = _bare_loader(model_names=model_names)
+    loader._model_per_session = True
+    loader._model_selection_strategy = strategy
+    loader._model_weights = weights
+    loader._session_model_seed = seed
+    return loader
+
+
+def _parent_and_subagent_trace(trace_id="tr"):
+    return _make_trace_obj(
+        [
+            _normal(t=0.0, model="parent-m"),
+            _subagent(
+                t=1.0,
+                agent_id="a1",
+                inner_requests=[_normal(model="sa-m")],
+                models=("sa-m",),
+            ),
+            _normal(t=2.0, model="parent-m"),
+        ],
+        trace_id=trace_id,
+    )
+
+
+def test_build_model_map_per_session_round_robin_maps_whole_session_by_index():
+    loader = _session_loader(
+        model_names=("M0", "M1"), strategy=ModelSelectionStrategy.ROUND_ROBIN
+    )
+    trace = _parent_and_subagent_trace()
+    assert loader._build_model_map(trace, session_index=0) == {
+        "parent-m": "M0",
+        "sa-m": "M0",
+    }
+    assert loader._build_model_map(trace, session_index=1) == {
+        "parent-m": "M1",
+        "sa-m": "M1",
+    }
+
+
+def test_build_model_map_per_session_random_is_seeded_per_trace():
+    names = ("M0", "M1", "M2")
+    chosen = []
+    for seed in (5, 5, 6):
+        loader = _session_loader(
+            model_names=names, strategy=ModelSelectionStrategy.RANDOM, seed=seed
+        )
+        chosen.append(
+            [
+                loader._build_model_map(
+                    _parent_and_subagent_trace(f"tr{i}"), session_index=0
+                )["parent-m"]
+                for i in range(60)
+            ]
+        )
+    assert chosen[0] == chosen[1]
+    assert chosen[0] != chosen[2]
+    assert set(chosen[0]) == set(names)
+
+
+def test_build_model_map_per_session_weighted_follows_weights():
+    loader = _session_loader(
+        model_names=("M0", "M1"),
+        strategy=ModelSelectionStrategy.WEIGHTED,
+        weights=(0.75, 0.25),
+    )
+    counts = Counter(
+        loader._build_model_map(_make_trace_obj([_normal()], trace_id=f"t{i}"), 0)["m"]
+        for i in range(4000)
+    )
+    assert counts["M0"] / 4000 == pytest.approx(0.75, abs=0.03)
+
+
+def test_loader_model_per_session_round_robin_assigns_whole_sessions(
+    tmp_path, monkeypatch
+):
+    uc = _mk_user_config(
+        model_names=("A", "B"),
+        model_per_session=True,
+        model_selection_strategy="round_robin",
+    )
+    requests = [
+        _normal(t=0.0, model="parent-m"),
+        _subagent(
+            t=1.0,
+            agent_id="a1",
+            inner_requests=[_normal(model="sa-m")],
+            models=("sa-m",),
+        ),
+        _normal(t=2.0, model="parent-m"),
+    ]
+    trace_dir = tmp_path / "traces"
+    trace_dir.mkdir()
+    _write_trace(trace_dir, _trace("tr0", requests), name="tr0.json")
+    _write_trace(trace_dir, _trace("tr1", requests), name="tr1.json")
+    loader = _make_loader(trace_dir, uc, monkeypatch)
+    convs = loader.convert_to_conversations(loader.load_dataset())
+    models_by_session = {
+        root: {t.model for c in convs if c.session_id.startswith(root) for t in c.turns}
+        for root in ("tr0", "tr1")
+    }
+    assert sorted(map(frozenset, models_by_session.values())) == [
+        frozenset({"A"}),
+        frozenset({"B"}),
+    ]
+
+
+def test_loader_without_model_per_session_keeps_first_appearance_mapping(
+    tmp_path, monkeypatch
+):
+    uc = _mk_user_config(model_names=("A", "B"), model_selection_strategy="random")
+    requests = [
+        _normal(t=0.0, model="parent-m"),
+        _subagent(
+            t=1.0,
+            agent_id="a1",
+            inner_requests=[_normal(model="sa-m")],
+            models=("sa-m",),
+        ),
+        _normal(t=2.0, model="parent-m"),
+    ]
+    path = _write_trace(tmp_path, _trace("tr", requests))
+    loader = _make_loader(path, uc, monkeypatch)
+    convs = loader.convert_to_conversations(loader.load_dataset())
+    parent = next(c for c in convs if c.session_id == "tr")
+    child = next(c for c in convs if c.session_id == "tr::sa:a1")
+    assert {t.model for t in parent.turns} == {"A"}
+    assert {t.model for t in child.turns} == {"B"}

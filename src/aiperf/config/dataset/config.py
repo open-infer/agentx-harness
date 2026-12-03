@@ -597,6 +597,20 @@ class FileDataset(SystemPromptMixin):
         ),
     ]
 
+    model_per_session: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="For weka_trace inputs, send every request of a session "
+            "(the root trace and all its subagents) to one configured model, "
+            "chosen per session by the models selection strategy: round_robin "
+            "over the loaded traces in order, random seeded by the run's random "
+            "seed, or weighted by the configured model weights. The default "
+            "maps each trace's recorded models onto the configured models by "
+            "first appearance. No effect on non-weka trace loaders.",
+        ),
+    ]
+
     max_context_length: Annotated[
         int | None,
         Field(
@@ -916,6 +930,16 @@ class PublicDataset(SystemPromptMixin):
             "the recorded per-request ``think_time`` instead of the full "
             "inter-request delta (mirror of ``FileDataset.use_think_time_only``). "
             "Mutually exclusive with ignore_trace_delays.",
+        ),
+    ]
+
+    model_per_session: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="For HF-backed Weka replay, send every request of a "
+            "session to one configured model chosen per session by the models "
+            "selection strategy (mirror of ``FileDataset.model_per_session``).",
         ),
     ]
 

@@ -11,7 +11,9 @@ linked via SPAWN + SPAWN_JOIN prerequisites.
 
 from __future__ import annotations
 
+import hashlib
 import math
+import random
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +23,11 @@ import orjson
 from pydantic import ValidationError
 
 from aiperf.common.aiperf_logger import AIPerfLogger
-from aiperf.common.enums import ConversationContextMode, TurnInputKind
+from aiperf.common.enums import (
+    ConversationContextMode,
+    ModelSelectionStrategy,
+    TurnInputKind,
+)
 from aiperf.common.environment import Environment
 from aiperf.common.exceptions import DatasetLoaderError
 from aiperf.common.models import Conversation, ReplayTurnReference
@@ -759,6 +765,10 @@ class WekaTraceLoader(HashIdsPromptSynthesisMixin, BaseFileLoader):
         model_names = cfg.get_model_names()
         synthesis = getattr(dataset, "synthesis", None)
         self._configured_model_names = list(model_names)
+        self._model_per_session = getattr(dataset, "model_per_session", False)
+        self._model_selection_strategy = cfg.models.strategy
+        self._model_weights = [item.weight for item in cfg.models.items]
+        self._session_model_seed = self.run.random_seed or 0
         # max_isl/max_osl come from the dataset's ``synthesis`` sub-config, which
         # both FileDataset and PublicDataset (HF-backed weka_hf) carry, so
         # --synthesis-max-isl/--synthesis-max-osl cap both file-based and HF Weka replay.
@@ -1316,7 +1326,9 @@ class WekaTraceLoader(HashIdsPromptSynthesisMixin, BaseFileLoader):
             out[plan.trace_id] = compute_shared_prefix_cache_metrics(records)
         return out
 
-    def _build_model_map(self, trace: WekaTrace) -> dict[str, str]:
+    def _build_model_map(
+        self, trace: WekaTrace, session_index: int = 0
+    ) -> dict[str, str]:
         """Map trace-side model names to ``endpoint.model_names``.
 
         The trace's "main" model (first parent request, falling back to the
@@ -1325,6 +1337,10 @@ class WekaTraceLoader(HashIdsPromptSynthesisMixin, BaseFileLoader):
         ``endpoint.model_names[1..]`` in order of first appearance, with
         modulo wrap when distinct trace models exceed configured models.
         Identity mapping is returned when ``endpoint.model_names`` is empty.
+
+        With ``model_per_session`` every trace model maps to the one model
+        chosen for this session (``session_index`` is the trace's position in
+        the loaded corpus, used by round_robin).
         """
         configured = self._configured_model_names
         if not configured:
@@ -1356,8 +1372,29 @@ class WekaTraceLoader(HashIdsPromptSynthesisMixin, BaseFileLoader):
                         seen.add(creq.model)
                         ordered.append(creq.model)
 
+        if getattr(self, "_model_per_session", False):
+            session_model = self._session_model(trace.id, session_index)
+            return dict.fromkeys(ordered, session_model)
         n = len(configured)
         return {m: configured[i % n] for i, m in enumerate(ordered)}
+
+    def _session_model(self, trace_id: str, session_index: int) -> str:
+        """Pick one configured model for a whole session.
+
+        random and weighted draws are keyed by (seed, trace id), so a trace
+        keeps its model across runs and corpus orderings.
+        """
+        configured = self._configured_model_names
+        strategy = self._model_selection_strategy
+        if strategy == ModelSelectionStrategy.ROUND_ROBIN:
+            return configured[session_index % len(configured)]
+        digest = hashlib.sha256(
+            f"{self._session_model_seed}:{trace_id}:session_model".encode()
+        ).digest()
+        rng = random.Random(int.from_bytes(digest[:8], "big"))
+        if strategy == ModelSelectionStrategy.WEIGHTED:
+            return rng.choices(configured, weights=self._model_weights)[0]
+        return rng.choice(configured)
 
     def _decode_block_tokens(self, hash_ids: list[int]) -> list[int]:
         """Concatenate per-hash-id Qwen token blocks into a single token list.
@@ -1444,8 +1481,8 @@ class WekaTraceLoader(HashIdsPromptSynthesisMixin, BaseFileLoader):
         # serial and parallel reconstruction paths so workers don't need
         # access to UserConfig.
         model_map_per_trace: dict[str, dict[str, str]] = {
-            trace_id: self._build_model_map(wekas[0])
-            for trace_id, wekas in data.items()
+            trace_id: self._build_model_map(wekas[0], session_index)
+            for session_index, (trace_id, wekas) in enumerate(data.items())
         }
 
         import time as _time

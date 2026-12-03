@@ -289,6 +289,38 @@ class TestComputeCacheKey:
         assert turn_capped is not None and trace_capped is not None
         assert len({base, turn_capped, trace_capped}) == 3
 
+    def test_model_per_session_and_its_strategy_change_key(
+        self, tmp_path: Path
+    ) -> None:
+        # Per-session model assignment is baked into each cached turn's model,
+        # and the selection strategy decides which model a session gets.
+        from aiperf.plugin.enums import CustomDatasetType
+
+        trace = _write_input_file(
+            tmp_path,
+            b'{"session_id": "s1", "timestamp": 0, "input_length": 8, '
+            b'"output_length": 4}\n',
+        )
+
+        def _key(**extra: object) -> str | None:
+            run = make_run_from_cli(
+                CLIConfig(
+                    model_names=["a", "b"],
+                    input_file=str(trace),
+                    custom_dataset_type=CustomDatasetType.MOONCAKE_TRACE,
+                    **extra,
+                )
+            )
+            return mmap_cache.compute_cache_key_from_run(run)
+
+        keys = {
+            _key(),
+            _key(model_per_session=True),
+            _key(model_per_session=True, model_selection_strategy="random"),
+        }
+        assert None not in keys
+        assert len(keys) == 3
+
     def test_random_seed_changes_key_on_trace_dataset(self, tmp_path: Path) -> None:
         # The base seed feeds per-block hash_id token derivation, so two runs
         # differing only in --random-seed must NOT share a cache entry.
@@ -356,6 +388,7 @@ class TestComputeCacheKey:
             "fixed_schedule_end_offset",
             "ignore_trace_delays",
             "use_think_time_only",
+            "model_per_session",
             "inter_turn_delay_cap_seconds",
             "trace_idle_gap_cap_seconds",
             "weka_split_flattened_agents",

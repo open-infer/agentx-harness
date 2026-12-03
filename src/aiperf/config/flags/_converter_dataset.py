@@ -1147,6 +1147,8 @@ def _apply_trace_delay_flags(d: dict[str, Any], cli: CLIConfig) -> None:
         d["ignore_trace_delays"] = cli.ignore_trace_delays
     if "use_think_time_only" in s:
         d["use_think_time_only"] = cli.use_think_time_only
+    if "model_per_session" in s:
+        d["model_per_session"] = cli.model_per_session
     if "trace_idle_gap_cap_seconds" in s and cli.trace_idle_gap_cap_seconds is not None:
         d["trace_idle_gap_cap_seconds"] = cli.trace_idle_gap_cap_seconds
 

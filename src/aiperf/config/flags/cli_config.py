@@ -2303,6 +2303,39 @@ class CLIConfig(BaseConfig):
         ),
     ] = False
 
+    session_arrival_rate: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            description="AGENTIC_REPLAY only: start new sessions open-loop at this "
+            "many sessions per second on a Poisson schedule seeded by --random-seed, "
+            "instead of recycling each finished lane into a fresh session. Turns "
+            "within a session stay closed-loop with their recorded think time. The "
+            "--concurrency warmed trajectory lanes still resume at PROFILING start "
+            "but are not replaced when they finish, and the session concurrency cap "
+            "is lifted so a scheduled start never waits for a slot.",
+        ),
+        CLIParameter(
+            name=("--session-arrival-rate",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = None
+
+    session_arrival_duration: Annotated[
+        float | None,
+        Field(
+            gt=0,
+            description="AGENTIC_REPLAY only: seconds after PROFILING start during "
+            "which --session-arrival-rate starts new sessions (a plateau). No "
+            "session starts after it; sessions already running continue. Defaults "
+            "to starting sessions until the phase stops admitting new ones.",
+        ),
+        CLIParameter(
+            name=("--session-arrival-duration",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = None
+
     trace_idle_gap_cap_seconds: Annotated[
         float | None,
         Field(

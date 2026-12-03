@@ -76,6 +76,10 @@ from aiperf.credit.dispatch import ChildDispatchResult, TurnAdmission
 from aiperf.credit.structs import TurnToSend
 from aiperf.timing.conversation_source import SampledSession
 from aiperf.timing.replay_dependencies import ReplayResumeBoundary
+from aiperf.timing.session_arrivals import (
+    SessionArrivalConfig,
+    session_arrival_offsets,
+)
 from aiperf.timing.trajectory_source import (
     ConversationState,
     Trajectory,
@@ -190,6 +194,15 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
             int(cache_warmup_requests_per_lane)
             if isinstance(cache_warmup_requests_per_lane, int)
             else None
+        )
+        session_arrival = getattr(config, "session_arrival", None)
+        self._session_arrival: SessionArrivalConfig | None = (
+            session_arrival
+            if isinstance(session_arrival, SessionArrivalConfig)
+            else None
+        )
+        self._session_arrival_seed: int = (
+            run.random_seed if run is not None and run.random_seed is not None else 0
         )
         self._cache_warmup_requests_by_lane: Counter[int] = Counter()
         self._cache_warmup_saturated_lanes = 0
@@ -381,6 +394,8 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         self._session_marker.pop(root_corr, None)
         self._root_to_lane.pop(root_corr, None)
         self._replay_origin_ms_by_root.pop(root_corr, None)
+        if self._session_arrival is not None:
+            return
         if lane is None:
             self.warning(
                 lambda: (
@@ -1334,6 +1349,7 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         serializing over N credit round-trips. Subsequent turns and
         recycle-pool sessions are dispatched from handle_credit_return.
         """
+        arrivals_start = asyncio.get_running_loop().time()
         phase_t0_offset_ms = self._profiling_phase_t0_offset_ms()
         spread_s = self._profiling_spread_seconds()
         mode = "burst" if self._burst_phase_starts else "spread"
@@ -1367,6 +1383,38 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
                 first_error = result
         if first_error is not None:
             raise first_error
+        if self._session_arrival is not None:
+            self.scheduler.execute_async(self._run_session_arrivals(arrivals_start))
+
+    async def _run_session_arrivals(self, start: float) -> None:
+        """Start fresh sessions open-loop on the seeded arrival schedule.
+
+        Runs outside the replay scheduler's timers so the global system-idle
+        cap, which advances pending replay timers, never moves a session start.
+        Each arrival gets its own lane index past the warmed trajectory lanes,
+        so its cache-bust marker is distinct.
+        """
+        loop = asyncio.get_running_loop()
+        lane = len(self.conversation_source.trajectories)
+        arrival = self._session_arrival
+        assert arrival is not None
+        self.info(
+            f"PROFILING session arrivals: {arrival.rate:g}/s, "
+            f"seed={self._session_arrival_seed}, plateau="
+            f"{arrival.duration_sec if arrival.duration_sec is not None else 'phase'}s"
+        )
+        for offset in session_arrival_offsets(
+            rate=arrival.rate,
+            seed=self._session_arrival_seed,
+            duration_sec=arrival.duration_sec,
+        ):
+            delay = start + offset - loop.time()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            if not self.stop_checker.can_start_new_session():
+                return
+            await self._start_session_on_lane(lane)
+            lane += 1
 
     def _profiling_spread_seconds(self) -> float:
         """Window over which each trajectory's FIRST request fires, in seconds.
@@ -1662,8 +1710,16 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         first real root). The recycled session restarts at turn 0 with a fresh
         x_correlation_id and a freshly minted cache-bust marker (nothing
         warmed). No-op during cooldown -- in-flight returns must not start new
-        sessions -- or when the sampler yields no spawnable root.
+        sessions -- or when the sampler yields no spawnable root. Under
+        ``--session-arrival-rate`` lanes are never recycled: new sessions start
+        only on the arrival schedule.
         """
+        if self._session_arrival is not None:
+            return
+        await self._start_session_on_lane(lane)
+
+    async def _start_session_on_lane(self, lane: int) -> None:
+        """Draw the next root from the dataset sampler and start it at turn 0."""
         if not self.stop_checker.can_start_new_session():
             return
 

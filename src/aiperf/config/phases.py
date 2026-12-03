@@ -537,6 +537,47 @@ class ConcurrencyPhase(BasePhaseConfig):
         ),
     ]
 
+    session_arrival_rate: Annotated[
+        float | None,
+        Field(
+            default=None,
+            gt=0,
+            description="AGENTIC_REPLAY only: start new sessions open-loop at "
+            "this many sessions per second on a Poisson schedule seeded by "
+            "--random-seed, instead of recycling each finished lane into a fresh "
+            "session. Turns within a session stay closed-loop with their recorded "
+            "think time. The warmed trajectory lanes (sized by concurrency) still "
+            "resume at PROFILING start but are not replaced when they finish, and "
+            "the session concurrency cap is lifted so a scheduled start never "
+            "waits for a slot. None keeps lane recycling.",
+        ),
+    ]
+
+    session_arrival_duration: Annotated[
+        float | None,
+        Field(
+            default=None,
+            gt=0,
+            description="AGENTIC_REPLAY only: seconds after PROFILING start during "
+            "which --session-arrival-rate starts new sessions (the plateau). No "
+            "session starts after it; sessions already running continue. None "
+            "starts sessions until the phase stops admitting new ones.",
+        ),
+    ]
+
+    @model_validator(mode="after")
+    def validate_session_arrival_duration(self) -> Self:
+        """A session-arrival plateau needs a session-arrival rate."""
+        if (
+            self.session_arrival_duration is not None
+            and self.session_arrival_rate is None
+        ):
+            raise ValueError(
+                "session_arrival_duration (--session-arrival-duration) requires "
+                "session_arrival_rate (--session-arrival-rate)."
+            )
+        return self
+
 
 # =============================================================================
 # RATE-CONTROLLED PHASES

@@ -1119,6 +1119,16 @@ AGENTIC_REPLAY only: upper bound (inclusive) on the random start position within
 AGENTIC_REPLAY only: collapse the WARMUP-start and PROFILING-start dispatches into synchronized bursts instead of preserving recorded spacing. By default (False), WARMUP requests are aligned globally so every trajectory reaches t* together. PROFILING subtracts one phase-wide minimum from every first request offset: the earliest request starts immediately and all other trajectories retain their recorded spacing. Pass --burst-phase-starts to subtract a separate minimum per lane, making every lane start immediately. Subsequent inter-turn delays are timing-faithful in either mode.
 <br/>_Flag (no value required)_
 
+#### `--session-arrival-rate` `<float>`
+
+AGENTIC_REPLAY only: start new sessions open-loop at this many sessions per second on a Poisson schedule seeded by --random-seed, instead of recycling each finished lane into a fresh session. Turns within a session stay closed-loop with their recorded think time. The --concurrency warmed trajectory lanes still resume at PROFILING start but are not replaced when they finish, and the session concurrency cap is lifted so a scheduled start never waits for a slot.
+<br/>_Constraints: > 0_
+
+#### `--session-arrival-duration` `<float>`
+
+AGENTIC_REPLAY only: seconds after PROFILING start during which --session-arrival-rate starts new sessions (a plateau). No session starts after it; sessions already running continue. Defaults to starting sessions until the phase stops admitting new ones.
+<br/>_Constraints: > 0_
+
 #### `--trace-idle-gap-cap-seconds` `<float>`
 
 Hard ceiling (seconds) for observed runtime idle time within each AgentX trajectory tree. The idle clock covers initial future work and restarts when the final in-flight request across the root and all descendant streams completes. If no request from that tree reaches the wire before the cap, AIPerf uniformly advances only that tree's pending replay timers. Dataset timestamps are unchanged, and request order, spawn/join dependencies, and replay barriers remain authoritative. Defaults to None (no per-trace runtime idle cap).
@@ -2681,6 +2691,16 @@ AGENTIC_REPLAY only: upper bound (inclusive) on the random start position within
 
 AGENTIC_REPLAY only: collapse the WARMUP-start and PROFILING-start dispatches into synchronized bursts instead of preserving recorded spacing. By default (False), WARMUP requests are aligned globally so every trajectory reaches t* together. PROFILING subtracts one phase-wide minimum from every first request offset: the earliest request starts immediately and all other trajectories retain their recorded spacing. Pass --burst-phase-starts to subtract a separate minimum per lane, making every lane start immediately. Subsequent inter-turn delays are timing-faithful in either mode.
 <br/>_Flag (no value required)_
+
+#### `--session-arrival-rate` `<float>`
+
+AGENTIC_REPLAY only: start new sessions open-loop at this many sessions per second on a Poisson schedule seeded by --random-seed, instead of recycling each finished lane into a fresh session. Turns within a session stay closed-loop with their recorded think time. The --concurrency warmed trajectory lanes still resume at PROFILING start but are not replaced when they finish, and the session concurrency cap is lifted so a scheduled start never waits for a slot.
+<br/>_Constraints: > 0_
+
+#### `--session-arrival-duration` `<float>`
+
+AGENTIC_REPLAY only: seconds after PROFILING start during which --session-arrival-rate starts new sessions (a plateau). No session starts after it; sessions already running continue. Defaults to starting sessions until the phase stops admitting new ones.
+<br/>_Constraints: > 0_
 
 #### `--trace-idle-gap-cap-seconds` `<float>`
 

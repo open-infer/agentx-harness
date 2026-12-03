@@ -101,6 +101,24 @@ def test_clean_weka_public_dataset_through_resolver_chain() -> None:
     assert "timing_mode" in outcome.applied_locks
 
 
+@pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
+def test_session_arrival_rate_is_a_valid_agentic_timing_shape(scenario: str) -> None:
+    run = _build_run(
+        scenario=scenario,
+        extra={"ignore_eos": True},
+        profiling_overrides={
+            "session_arrival_rate": 0.5,
+            "session_arrival_duration": 1200.0,
+        },
+    )
+    outcome = apply_scenario(run)
+    phase = run.cfg.get_profiling_phases()[0]
+    assert outcome.violations == []
+    assert outcome.submission_valid is True
+    assert phase.timing_mode == TimingMode.AGENTIC_REPLAY
+    assert phase.session_arrival_rate == 0.5
+
+
 def test_timing_mode_stamped_on_profiling_phase() -> None:
     run = _build_run(extra={"ignore_eos": True})
     apply_scenario(run)

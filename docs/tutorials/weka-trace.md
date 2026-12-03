@@ -163,6 +163,37 @@ Local `weka_trace` under the scenario always needs `--unsafe-override`
 
 For the full mechanics (trajectory selection, recycle queue, warmup barrier) and the locked submission rules on top, see [InferenceX AgentX MVP](agentx-mvp.md).
 
+#### Open-Loop Session Arrivals
+
+By default `agentic_replay` is closed-loop at the session level: `--concurrency`
+lanes stay busy, and each finished session is replaced by a fresh one. Pass
+`--session-arrival-rate <sessions/s>` to start sessions open-loop instead:
+
+```bash
+aiperf profile \
+    --scenario agentx \
+    ... \
+    --concurrency 8 \
+    --session-arrival-rate 0.5 \
+    --session-arrival-duration 1200 \
+    --random-seed 42
+```
+
+- New sessions start at turn 0 on a Poisson schedule derived from the rate and
+  `--random-seed`; the same seed gives the same session start offsets relative
+  to the PROFILING start. Turns within each session stay closed-loop: each turn
+  waits for the previous answer plus its recorded think time, and subagents
+  fork and join as recorded.
+- `--session-arrival-duration` holds the rate for that many seconds (a
+  plateau); no session starts after it. Without it, sessions start until the
+  phase stops admitting new sessions.
+- The `--concurrency` warmed trajectory lanes still resume at PROFILING start,
+  so the run begins from a warm steady state, but they are not replaced when
+  they finish. The session concurrency cap is lifted so a scheduled start never
+  waits for a slot, and the global system-idle cap never moves a session start.
+- The mode keeps `timing_mode=agentic_replay`, so it is valid under the
+  `agentx` and `inferencex-agentx-mvp` scenarios without `--unsafe-override`.
+
 ### Cache-Bust Markers
 
 AIPerf can inject a unique per-play marker according to the `--cache-bust`

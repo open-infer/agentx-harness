@@ -3,6 +3,7 @@
 """AGENTIC_REPLAY warmup/profiling CreditPhaseConfig construction."""
 
 import pydantic
+import pytest
 
 from aiperf.common.enums import CreditPhase
 from aiperf.config.phases import PhaseConfig
@@ -12,6 +13,7 @@ from aiperf.timing.config import (
     _build_profiling_config,
 )
 from aiperf.timing.request_cancellation import RequestCancellationConfig
+from aiperf.timing.session_arrivals import SessionArrivalConfig
 
 _PHASE_ADAPTER = pydantic.TypeAdapter(PhaseConfig)
 
@@ -226,3 +228,51 @@ def test_cache_warmup_explicit_warmup_grace_overrides_benchmark_grace() -> None:
 
     assert warmup is not None
     assert warmup.grace_period_sec == 7.0
+
+
+def _ar_arrival_phase(**overrides: object) -> PhaseConfig:
+    return _PHASE_ADAPTER.validate_python(
+        {
+            "name": "profiling",
+            "type": "concurrency",
+            "concurrency": 4,
+            "duration": 900,
+            "timing_mode": TimingMode.AGENTIC_REPLAY,
+            "session_arrival_rate": 0.25,
+            **overrides,
+        }
+    )
+
+
+def test_profiling_config_session_arrivals_lift_session_cap() -> None:
+    """Open-loop arrivals must never wait on a session slot; ``concurrency`` only sizes the warmed lanes."""
+    phase = _ar_arrival_phase(session_arrival_duration=600.0)
+    profiling = _build_profiling_config(
+        phase,
+        default_cancellation=RequestCancellationConfig(),
+        phase_index=0,
+        profiling_index=0,
+    )
+    assert profiling.concurrency is None
+    assert profiling.session_arrival == SessionArrivalConfig(
+        rate=0.25, duration_sec=600.0
+    )
+    warmup = _build_agentic_warmup_config(phase)
+    assert warmup is not None
+    assert warmup.concurrency == 4
+
+
+def test_profiling_config_without_session_arrivals_keeps_concurrency() -> None:
+    profiling = _build_profiling_config(
+        _ar_profiling_phase(concurrency=6),
+        default_cancellation=RequestCancellationConfig(),
+        phase_index=0,
+        profiling_index=0,
+    )
+    assert profiling.concurrency == 6
+    assert profiling.session_arrival is None
+
+
+def test_session_arrival_duration_requires_rate() -> None:
+    with pytest.raises(pydantic.ValidationError, match="session_arrival_rate"):
+        _ar_arrival_phase(session_arrival_rate=None, session_arrival_duration=60.0)

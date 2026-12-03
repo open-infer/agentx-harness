@@ -338,6 +338,27 @@ class TestSystemIdleGapCapRouting:
         assert "system_idle_gap_cap_seconds" not in prof
 
 
+class TestSessionArrivalRouting:
+    def test_session_arrival_flags_route_onto_profiling_phase(self) -> None:
+        loadgen = CLIConfig(
+            concurrency=8,
+            benchmark_duration=900,
+            session_arrival_rate=0.5,
+            session_arrival_duration=600.0,
+        )
+        user = _make_user(loadgen=loadgen)
+        prof = build_profiling(user)
+        assert prof["session_arrival_rate"] == 0.5
+        assert prof["session_arrival_duration"] == 600.0
+
+    def test_session_arrival_flags_absent_when_unset(self) -> None:
+        loadgen = CLIConfig(concurrency=8, request_count=10)
+        user = _make_user(loadgen=loadgen)
+        prof = build_profiling(user)
+        assert "session_arrival_rate" not in prof
+        assert "session_arrival_duration" not in prof
+
+
 class TestAdaptiveScaleCliRemoval:
     REMOVED_FIELDS: ClassVar[frozenset[str]] = frozenset(
         {

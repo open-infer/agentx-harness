@@ -26,6 +26,7 @@ from aiperf.timing.adaptive_config import (
     AdaptiveTimingConfig,
 )
 from aiperf.timing.request_cancellation import RequestCancellationConfig
+from aiperf.timing.session_arrivals import SessionArrivalConfig
 
 if TYPE_CHECKING:
     from aiperf.config.phases import PhaseConfig
@@ -366,6 +367,11 @@ class CreditPhaseConfig(AIPerfBaseModel):
         "per live agentic replay lane. Mutually exclusive with "
         "agentic_cache_warmup_duration_sec.",
     )
+    session_arrival: SessionArrivalConfig | None = Field(
+        default=None,
+        description="AGENTIC_REPLAY PROFILING: open-loop session-start schedule. "
+        "None recycles lanes instead.",
+    )
 
     artifact_dir: Path | None = Field(
         default=None,
@@ -682,6 +688,15 @@ def _build_profiling_config(
     # AGENTIC_REPLAY reaches the profiling CreditPhaseConfig.
     explicit_mode = getattr(phase, "timing_mode", None)
     timing_mode = explicit_mode or _phase_timing_mode(phase)
+    session_arrival_rate = getattr(phase, "session_arrival_rate", None)
+    session_arrival = (
+        SessionArrivalConfig(
+            rate=session_arrival_rate,
+            duration_sec=getattr(phase, "session_arrival_duration", None),
+        )
+        if session_arrival_rate is not None
+        else None
+    )
     return CreditPhaseConfig(
         phase=CreditPhase.PROFILING,
         phase_index=phase_index,
@@ -693,8 +708,11 @@ def _build_profiling_config(
         expected_duration_sec=phase.duration,
         total_expected_requests=phase.requests,
         expected_num_sessions=phase.sessions,
-        concurrency=phase.concurrency,
+        # Open-loop arrivals must never wait on a session slot; concurrency
+        # still sizes the warmed trajectory lanes via TimingConfig.
+        concurrency=None if session_arrival is not None else phase.concurrency,
         prefill_concurrency=phase.prefill_concurrency,
+        session_arrival=session_arrival,
         request_rate=_phase_request_rate(phase),
         arrival_pattern=_phase_arrival_pattern(phase),
         arrival_smoothness=getattr(phase, "smoothness", None),

@@ -737,9 +737,6 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
         builder uses (explicit ``timing_mode`` override, else the phase-type
         mapping) and reject the flag when nothing resolves to AGENTIC_REPLAY.
         """
-        from aiperf.plugin.enums import TimingMode
-        from aiperf.timing.config import _is_agentic_replay
-
         profiling_phases = self.get_profiling_phases()
         has_duration = any(
             getattr(phase, "agentic_cache_warmup_duration", None) is not None
@@ -762,25 +759,50 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
                 "--agentic-cache-warmup-duration are mutually exclusive."
             )
 
+        self._require_agentic_replay("agentic cache warmup")
+        return self
+
+    @model_validator(mode="after")
+    def validate_session_arrival_rate(self) -> Self:
+        """Restrict open-loop session arrivals to the agentic_replay timing mode.
+
+        Only ``AgenticReplayStrategy`` consumes ``session_arrival_rate``; any
+        other run would silently drop it.
+        """
+        if any(
+            getattr(phase, "session_arrival_rate", None) is not None
+            for phase in self.get_profiling_phases()
+        ):
+            self._require_agentic_replay("--session-arrival-rate")
+        return self
+
+    def _require_agentic_replay(self, feature: str) -> None:
+        """Raise unless the profiling phases resolve to AGENTIC_REPLAY.
+
+        A scenario stamps its ``timing_mode`` post-construction, so resolve the
+        scenario's declared mode rather than the phases when one is set.
+        """
+        from aiperf.plugin.enums import TimingMode
+        from aiperf.timing.config import _is_agentic_replay
+
         if self.scenario is not None:
             from aiperf.common.scenario.registry import get_scenario
 
             scenario_timing_mode = get_scenario(self.scenario).timing_mode
             if scenario_timing_mode != TimingMode.AGENTIC_REPLAY:
                 raise ValueError(
-                    "agentic cache warmup requires the agentic_replay "
+                    f"{feature} requires the agentic_replay "
                     f"timing mode; scenario {self.scenario!r} locks "
                     f"timing_mode={scenario_timing_mode}."
                 )
-            return self
+            return
 
-        if not _is_agentic_replay(profiling_phases):
+        if not _is_agentic_replay(self.get_profiling_phases()):
             raise ValueError(
-                "agentic cache warmup requires the agentic_replay "
+                f"{feature} requires the agentic_replay "
                 "timing mode (set today by --scenario inferencex-agentx-mvp); "
                 "the profiling phase(s) are not agentic_replay."
             )
-        return self
 
 
 class AIPerfConfig(BaseConfig):

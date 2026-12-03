@@ -287,3 +287,22 @@ def test_agentic_cache_warmup_modes_are_mutually_exclusive() -> None:
 def test_no_agentic_cache_warmup_duration_accepted() -> None:
     cfg = _make(phases=_agentic_phase())
     assert cfg.benchmark.phases[0].agentic_cache_warmup_duration is None
+
+
+# ---------------------------------------------------------------------------
+# validate_session_arrival_rate -- open-loop session arrivals are consumed only
+# by the AGENTIC_REPLAY strategy, so any other run rejects the flag.
+# ---------------------------------------------------------------------------
+
+
+def test_session_arrival_rate_without_scenario_non_agentic_rejected() -> None:
+    with pytest.raises(ValueError, match="requires the agentic_replay"):
+        _make(phases=_agentic_phase(session_arrival_rate=1.0))
+
+
+def test_session_arrival_rate_with_agentic_scenario_accepted() -> None:
+    cfg = _make(
+        scenario="agentx",
+        phases=_agentic_phase(session_arrival_rate=1.0),
+    )
+    assert cfg.benchmark.get_profiling_phases()[0].session_arrival_rate == 1.0

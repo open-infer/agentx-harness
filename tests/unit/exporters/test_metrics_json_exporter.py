@@ -1054,3 +1054,63 @@ class TestMetricsJsonExporterWarmupMetrics:
                 data = json.load(f)
 
         assert "warmup_metrics" not in data
+
+
+def _profiling_start_cfg(**body: object) -> BenchmarkConfig:
+    return BenchmarkConfig.model_validate(
+        {
+            "models": ["test-model"],
+            "endpoint": {"urls": ["http://localhost:8000/v1/chat/completions"]},
+            "datasets": [{"name": "default", "type": "synthetic", "entries": 10}],
+            "phases": [
+                {
+                    "name": "profiling",
+                    "type": "concurrency",
+                    "concurrency": 1,
+                    "requests": 5,
+                }
+            ],
+            **body,
+        }
+    )
+
+
+async def _export_raw(results: object, cfg: BenchmarkConfig) -> dict:
+    with tempfile.TemporaryDirectory() as temp_dir:
+        output_dir = Path(temp_dir)
+        exporter = MetricsJsonExporter(
+            make_exporter_config(
+                results=results,
+                cfg=cfg,
+                artifact_directory=output_dir,
+                telemetry_results=None,
+            )
+        )
+        await exporter.export()
+        with open(output_dir / OutputDefaults.PROFILE_EXPORT_AIPERF_JSON_FILE) as f:
+            return json.load(f)
+
+
+class TestProfilingStartMetadata:
+    @pytest.mark.asyncio
+    async def test_records_requested_and_achieved_profiling_start(
+        self, mock_results
+    ) -> None:
+        mock_results.start_ns = 1_800_000_000_003_500_000
+        raw = await _export_raw(
+            mock_results,
+            _profiling_start_cfg(
+                profiling_start_at=1_800_000_000.0, profiling_start_grace_period=0.5
+            ),
+        )
+        start = raw["metadata"]["profiling_start"]
+        assert start["requested_at"] == 1_800_000_000.0
+        assert start["actual_at_ns"] == 1_800_000_000_003_500_000
+        assert start["offset_sec"] == pytest.approx(0.0035, abs=1e-6)
+        assert start["grace_period_sec"] == 0.5
+
+    @pytest.mark.asyncio
+    async def test_no_profiling_start_metadata_without_flag(self, mock_results) -> None:
+        mock_results.start_ns = 1_800_000_000_003_500_000
+        raw = await _export_raw(mock_results, _profiling_start_cfg())
+        assert "profiling_start" not in (raw.get("metadata") or {})

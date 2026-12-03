@@ -2368,6 +2368,42 @@ class CLIConfig(BaseConfig):
         CLIParameter(name=("--unsafe-override",), group=Groups.SCENARIO),
     ] = False
 
+    profiling_start_at: Annotated[
+        float | None,
+        Field(
+            allow_inf_nan=False,
+            gt=0,
+            description="Unix epoch seconds (fractional) at which profiling "
+            "starts. After warmup completes, the run holds the profiling phase "
+            "until this wall-clock instant, so several `aiperf profile` processes "
+            "given the same value start profiling together. If warmup ends after "
+            "the instant plus --profiling-start-grace-period, the run fails with "
+            "an error naming how late it was instead of starting late. The "
+            "achieved start is recorded under `metadata.profiling_start` in the "
+            "JSON export. Requires a single run (no sweep or multi-run).",
+        ),
+        CLIParameter(
+            name=("--profiling-start-at",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = None
+
+    profiling_start_grace_period: Annotated[
+        float | None,
+        Field(
+            allow_inf_nan=False,
+            ge=0,
+            description="Seconds past --profiling-start-at that warmup may end "
+            "and profiling still start, immediately and late by that much. "
+            "Defaults to 0: any lateness fails the run. Requires "
+            "--profiling-start-at.",
+        ),
+        CLIParameter(
+            name=("--profiling-start-grace-period",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = None
+
     ##############################################################################
     # Warmup
     ##############################################################################

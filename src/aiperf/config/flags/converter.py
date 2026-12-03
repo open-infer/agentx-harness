@@ -43,6 +43,7 @@ from aiperf.config.flags._converter_telemetry import (
     build_wandb,
 )
 from aiperf.config.flags._converter_warmup import build_warmup
+from aiperf.config.flags._section_fields import PROFILING_START_FIELDS
 from aiperf.config.sweep import MAGIC_LIST_FIELDS
 
 if TYPE_CHECKING:
@@ -599,7 +600,7 @@ def _assemble_envelope_dict(cli: CLIConfig) -> dict[str, Any]:
 
 
 def _apply_scenario_fields(nested: dict[str, Any], cli: CLIConfig) -> None:
-    """Write the scenario-lock fields onto the benchmark body.
+    """Write the scenario-lock and profiling-start fields onto the benchmark body.
 
     ``scenario`` / ``unsafe_override`` are plain data on ``BenchmarkConfig``
     (the lock is applied later by ``ScenarioResolver``). They are NOT envelope
@@ -612,6 +613,8 @@ def _apply_scenario_fields(nested: dict[str, Any], cli: CLIConfig) -> None:
         nested["scenario"] = cli.scenario
     if "unsafe_override" in set_fields:
         nested["unsafe_override"] = cli.unsafe_override
+    for field in PROFILING_START_FIELDS & set_fields:
+        nested[field] = getattr(cli, field)
 
 
 def _apply_parameter_sweep_meta_to_sweep(

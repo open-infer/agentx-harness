@@ -273,3 +273,12 @@ SCENARIO_FIELDS: frozenset[str] = frozenset(
         "unsafe_override",
     }
 )
+
+# Run-level profiling start, also plain data on the BenchmarkConfig body and
+# outside the seven-way partition for the same reason as SCENARIO_FIELDS.
+PROFILING_START_FIELDS: frozenset[str] = frozenset(
+    {
+        "profiling_start_at",
+        "profiling_start_grace_period",
+    }
+)

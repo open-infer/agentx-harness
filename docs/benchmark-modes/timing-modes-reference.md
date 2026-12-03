@@ -174,6 +174,41 @@ Warmup options work **independently of the main benchmark configuration**. The w
 
 ---
 
+## Synchronized Profiling Start
+
+`--profiling-start-at` starts the profiling phase at a given wall-clock instant
+(Unix epoch seconds, fractional), so several `aiperf profile` processes, for
+example one per model, begin profiling together whatever each spends loading
+its corpus and warming up.
+
+| Option | All Configurations | Notes |
+|--------|:------------------:|-------|
+| `--profiling-start-at` | ✅ | Single run only: rejected with a sweep or `--num-profile-runs` > 1 |
+| `--profiling-start-grace-period` | ⚠️ | Requires `--profiling-start-at`; default: 0 |
+
+- After warmup completes and workers are ready, the run holds until the
+  instant, then starts the profiling phase. The benchmark duration and any
+  schedule offset from the phase start are measured from that start.
+- A run that reaches the hold after the instant plus the grace period fails
+  with an error naming how many seconds late it was, instead of starting late.
+  The same check runs at startup, before the corpus loads, so a start time
+  that has already passed fails at once. Within the grace period profiling starts immediately, late by
+  that much.
+- `profile_export_aiperf.json` records the outcome under
+  `metadata.profiling_start`: `requested_at` (the flag), `actual_at_ns` (the
+  profiling phase start, wall clock), `offset_sec` (`actual - requested`) and
+  `grace_period_sec`. Compare `actual_at_ns` across processes to measure their
+  start skew.
+
+```bash
+T0=$(python -c 'import time; print(time.time() + 600)')
+aiperf profile --scenario agentx --model model-a ... --profiling-start-at "$T0" &
+aiperf profile --scenario agentx --model model-b ... --profiling-start-at "$T0" &
+wait
+```
+
+---
+
 ## Configuration Examples
 
 ### Using `--request-rate` (Rate-Based Scheduling)

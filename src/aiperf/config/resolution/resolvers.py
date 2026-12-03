@@ -367,10 +367,13 @@ class ScenarioResolver:
 
 
 class TimingResolver:
-    """Sum phase durations (plus grace_period), validate fixed_schedule timing data requirements."""
+    """Sum phase durations (plus grace_period), validate fixed_schedule timing
+    data requirements, and fail a ``--profiling-start-at`` that already passed."""
 
     def resolve(self, run: BenchmarkRun) -> None:
         from aiperf.plugin.enums import PhaseType
+
+        self._check_profiling_start(run)
 
         total = 0.0
         duration_unknown = False
@@ -386,6 +389,26 @@ class TimingResolver:
                 total += phase.grace_period
 
         run.resolved.total_expected_duration = None if duration_unknown else total
+
+    @staticmethod
+    def _check_profiling_start(run: BenchmarkRun) -> None:
+        """Fail before any service starts, rather than after corpus load and
+        warmup, when the profiling start instant is already past its grace."""
+        start_at = run.cfg.profiling_start_at
+        if start_at is None:
+            return
+        from aiperf.timing.profiling_start import (
+            ProfilingStartConfig,
+            check_profiling_start,
+        )
+
+        check_profiling_start(
+            ProfilingStartConfig(
+                start_at=start_at,
+                grace_period_sec=run.cfg.profiling_start_grace_period or 0.0,
+            ),
+            now_ns=time.time_ns(),
+        )
 
     @staticmethod
     def _validate_fixed_schedule_timing(

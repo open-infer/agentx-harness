@@ -41,6 +41,7 @@ from aiperf.config.flags._section_fields import (
     INPUT_FIELDS,
     LOADGEN_FIELDS,
     OUTPUT_FIELDS,
+    PROFILING_START_FIELDS,
     SWEEPING_FIELDS,
 )
 from aiperf.plugin.enums import ArrivalPattern, PhaseType
@@ -266,7 +267,7 @@ def build_cli_overrides(
 
 
 def _apply_scenario_overrides(out: dict[str, Any], cli: CLIConfig) -> None:
-    """Mirror the converter's scenario-lock fields onto the override dict.
+    """Mirror the converter's scenario-lock and profiling-start fields onto the override dict.
 
     ``scenario`` and ``unsafe_override`` are plain data on ``BenchmarkConfig``
     rather than envelope keys, so ``_wrap_under_envelope`` moves them under
@@ -278,6 +279,8 @@ def _apply_scenario_overrides(out: dict[str, Any], cli: CLIConfig) -> None:
         out["scenario"] = cli.scenario
     if "unsafe_override" in set_fields:
         out["unsafe_override"] = cli.unsafe_override
+    for field in PROFILING_START_FIELDS & set_fields:
+        out[field] = getattr(cli, field)
 
 
 def _apply_optional_section(

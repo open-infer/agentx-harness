@@ -20,6 +20,10 @@ from aiperf.credit.structs import Credit
 from aiperf.plugin.enums import ArrivalPattern, DatasetSamplingStrategy, TimingMode
 from aiperf.timing.config import CreditPhaseConfig
 from aiperf.timing.phase.runner import PhaseRunner
+from aiperf.timing.profiling_start import (
+    ProfilingStartConfig,
+    ProfilingStartMissedError,
+)
 
 pytestmark = pytest.mark.looptime
 
@@ -1333,3 +1337,118 @@ class TestWarmupProgressHeartbeat:
                 r, pub, [0, 11, 22, 33], stop_after_publishes=3
             )
         info_mock.assert_not_called()
+
+
+class TestPhaseRunnerProfilingStart:
+    """--profiling-start-at holds the phase after setup, before it starts."""
+
+    @staticmethod
+    def _runner(
+        config: CreditPhaseConfig,
+        deps: tuple[MagicMock, ...],
+        profiling_start: ProfilingStartConfig | None,
+    ) -> PhaseRunner:
+        conv_src, pub, router, conc, cancel, cb = deps
+        return PhaseRunner(
+            config=config,
+            conversation_source=conv_src,
+            phase_publisher=pub,
+            credit_router=router,
+            concurrency_manager=conc,
+            cancellation_policy=cancel,
+            callback_handler=cb,
+            profiling_start=profiling_start,
+        )
+
+    async def test_hold_runs_after_worker_wait_and_before_phase_start(
+        self,
+        conv_src: MagicMock,
+        pub: MagicMock,
+        router: MagicMock,
+        conc: MagicMock,
+        cancel: MagicMock,
+        cb: MagicMock,
+    ) -> None:
+        events: list[str] = []
+        router.wait_for_workers = AsyncMock(
+            side_effect=lambda **_: events.append("workers")
+        )
+        pub.publish_phase_start = AsyncMock(
+            side_effect=lambda *_: events.append("phase_start")
+        )
+        start = ProfilingStartConfig(start_at=1_800_000_000.0)
+        r = self._runner(cfg(), (conv_src, pub, router, conc, cancel, cb), start)
+
+        async def hold(config: ProfilingStartConfig) -> float:
+            assert not r._lifecycle.is_started
+            events.append("hold")
+            return -1.0
+
+        with (
+            patch(
+                "aiperf.timing.phase.runner.plugins.get_class",
+                return_value=lambda **kw: MockStrategy(),
+            ),
+            patch(
+                "aiperf.timing.phase.runner.wait_for_profiling_start",
+                side_effect=hold,
+            ) as wait,
+        ):
+            r._progress.all_credits_sent_event.set()
+            r._progress.all_credits_returned_event.set()
+            await r.run(is_final_phase=True)
+
+        wait.assert_awaited_once_with(start)
+        assert events == ["workers", "hold", "phase_start"]
+
+    async def test_missed_start_fails_the_phase_without_sending(
+        self,
+        conv_src: MagicMock,
+        pub: MagicMock,
+        router: MagicMock,
+        conc: MagicMock,
+        cancel: MagicMock,
+        cb: MagicMock,
+    ) -> None:
+        strategy = MockStrategy()
+        start = ProfilingStartConfig(start_at=1_800_000_000.0)
+        r = self._runner(cfg(), (conv_src, pub, router, conc, cancel, cb), start)
+        missed = ProfilingStartMissedError(
+            "missed", lateness_sec=4.0, grace_period_sec=0.0
+        )
+        with (
+            patch(
+                "aiperf.timing.phase.runner.plugins.get_class",
+                return_value=lambda **kw: strategy,
+            ),
+            patch(
+                "aiperf.timing.phase.runner.wait_for_profiling_start",
+                side_effect=missed,
+            ),
+            pytest.raises(ProfilingStartMissedError),
+        ):
+            await r.run(is_final_phase=True)
+        assert strategy.execute_called is False
+        router.send_credit.assert_not_called()
+
+    async def test_no_hold_without_profiling_start(
+        self,
+        conv_src: MagicMock,
+        pub: MagicMock,
+        router: MagicMock,
+        conc: MagicMock,
+        cancel: MagicMock,
+        cb: MagicMock,
+    ) -> None:
+        r = self._runner(cfg(), (conv_src, pub, router, conc, cancel, cb), None)
+        with (
+            patch(
+                "aiperf.timing.phase.runner.plugins.get_class",
+                return_value=lambda **kw: MockStrategy(),
+            ),
+            patch("aiperf.timing.phase.runner.wait_for_profiling_start") as wait,
+        ):
+            r._progress.all_credits_sent_event.set()
+            r._progress.all_credits_returned_event.set()
+            await r.run(is_final_phase=True)
+        wait.assert_not_called()

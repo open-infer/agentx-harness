@@ -14,7 +14,7 @@ Progress reporting is delegated to PhaseRunner.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 from aiperf.common.enums import CacheBustTarget, CreditPhase
@@ -35,8 +35,18 @@ if TYPE_CHECKING:
     from aiperf.common.models import DatasetMetadata
     from aiperf.config.resolution.plan import BenchmarkRun
     from aiperf.credit.sticky_router import CreditRouterProtocol
-    from aiperf.timing.config import TimingConfig
+    from aiperf.timing.config import CreditPhaseConfig, TimingConfig
     from aiperf.timing.phase.publisher import PhasePublisher
+
+
+def first_profiling_phase_index(
+    phase_configs: Sequence[CreditPhaseConfig],
+) -> int | None:
+    """Index of the first PROFILING phase, which ``--profiling-start-at`` holds."""
+    return next(
+        (i for i, pc in enumerate(phase_configs) if pc.phase == CreditPhase.PROFILING),
+        None,
+    )
 
 
 class PhaseOrchestrator(AIPerfLifecycleMixin):
@@ -267,6 +277,9 @@ class PhaseOrchestrator(AIPerfLifecycleMixin):
             without gaps in request issuance. Multiple runners may be active
             simultaneously (old phase waiting for returns while new phase sends).
         """
+        profiling_start = self._config.profiling_start
+        held_index = first_profiling_phase_index(self._ordered_phase_configs)
+
         for i, phase_config in enumerate(self._ordered_phase_configs):
             is_final_phase = i == len(self._ordered_phase_configs) - 1
             is_seamless_non_final = phase_config.seamless and not is_final_phase
@@ -284,6 +297,7 @@ class PhaseOrchestrator(AIPerfLifecycleMixin):
                 url_selection_strategy=self._url_sampler,
                 run=self._run,
                 session_tree_registry=self._session_tree_registry,
+                profiling_start=profiling_start if i == held_index else None,
             )
 
             # For seamless non-final phases, set callback to remove from active runners

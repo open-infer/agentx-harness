@@ -25,6 +25,7 @@ from aiperf.timing.adaptive_config import (
     AdaptiveControlVariable,
     AdaptiveTimingConfig,
 )
+from aiperf.timing.profiling_start import ProfilingStartConfig
 from aiperf.timing.request_cancellation import RequestCancellationConfig
 
 if TYPE_CHECKING:
@@ -145,6 +146,11 @@ class TimingConfig(AIPerfBaseModel):
         "target. An active cache-bust marker keeps repeated-trace traffic "
         "distinct, so it satisfies the dataset-wrap opt-in on its own.",
     )
+    profiling_start: ProfilingStartConfig | None = Field(
+        default=None,
+        description="Wall-clock instant the first PROFILING phase is held "
+        "until (--profiling-start-at). None starts it as soon as warmup ends.",
+    )
 
     @classmethod
     def from_run(cls, run: BenchmarkRun) -> TimingConfig:
@@ -217,6 +223,14 @@ class TimingConfig(AIPerfBaseModel):
             trajectory_start_max_ratio=trajectory_max,
             allow_dataset_wrap=allow_dataset_wrap,
             cache_bust_enabled=cache_bust_enabled,
+            profiling_start=(
+                ProfilingStartConfig(
+                    start_at=cfg.profiling_start_at,
+                    grace_period_sec=cfg.profiling_start_grace_period or 0.0,
+                )
+                if cfg.profiling_start_at is not None
+                else None
+            ),
         )
 
 

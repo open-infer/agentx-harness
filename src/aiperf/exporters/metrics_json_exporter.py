@@ -91,6 +91,7 @@ class MetricsJsonExporter(MetricsBaseExporter):
         dataset = public_dataset_provenance(self._cfg)
         if dataset is not None:
             run_metadata["dataset"] = dataset
+        self._add_profiling_start_metadata(run_metadata)
         metric_duration_coverage = getattr(
             self._results, "metric_duration_coverage", []
         )
@@ -214,6 +215,29 @@ class MetricsJsonExporter(MetricsBaseExporter):
         return orjson.dumps(
             scrub_non_finite(payload), option=orjson.OPT_INDENT_2
         ).decode("utf-8")
+
+    def _add_profiling_start_metadata(self, run_metadata: dict[str, object]) -> None:
+        """Requested vs achieved profiling start under ``--profiling-start-at``.
+
+        ``actual_at_ns`` is the profiling phase's own start stamp, the instant
+        the benchmark duration and phase-relative schedules are measured from,
+        so a driver can compare it across processes started together.
+        """
+        requested = getattr(self._cfg, "profiling_start_at", None)
+        if requested is None:
+            return
+        actual_ns = self._results.start_ns
+        run_metadata["profiling_start"] = {
+            "requested_at": requested,
+            "actual_at_ns": actual_ns,
+            "offset_sec": (
+                (actual_ns - round(requested * NANOS_PER_SECOND)) / NANOS_PER_SECOND
+                if actual_ns
+                else None
+            ),
+            "grace_period_sec": getattr(self._cfg, "profiling_start_grace_period", None)
+            or 0.0,
+        }
 
     def _splice_run_level_aggregates(self, export_data: JsonExportData) -> None:
         """Attach optional run-level aggregates that live on ``ProfileResults``

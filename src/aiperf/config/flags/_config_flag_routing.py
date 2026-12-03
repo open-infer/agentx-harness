@@ -133,6 +133,7 @@ _ROUTED_OUTSIDE_SECTIONS: frozenset[str] = frozenset(
         # scenario lock, via _apply_scenario_overrides
         "scenario",
         "unsafe_override",
+        "corpus_sha256",
         # inter-turn delay cap, carried onto trace datasets by build_dataset
         "inter_turn_delay_cap_seconds",
         # verbatim system prompt, carried onto the dataset by

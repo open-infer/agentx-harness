@@ -340,7 +340,7 @@ flag.
 | Per-turn cap is forbidden | `--inter-turn-delay-cap-seconds` must remain unset | Independently clamping parent and subagent delays can distort their relative timing. |
 | `--system-idle-gap-cap-seconds = 10` | When no request is active or ready, all pending replay timers shift uniformly so the next request arrives within 10 seconds | The benchmark avoids measuring long periods with no server work while preserving request order and relative spacing across every pending trajectory. |
 | `--cache-bust first_turn_prefix` | A unique per-conversation marker is injected at the start of the first user turn for every play (each dispatch of a trace, initial or recycled) | Without this, every time a trace is recycled the server's prefix cache would warm up further on identical content, and steady-state cache-hit rates would inflate the longer the run goes. The marker gives every recycled play a fresh prompt prefix. |
-| Loader is a pinned Weka with-subagents corpus | The dataset must be a with-subagents `--public-dataset` alias or `--hf-weka-dataset semianalysisai/cc-traces-weka-062126` (`weka_hf`). A local `weka_trace` directory is format-compatible but unpinned — the run refuses unless you pass `--unsafe-override` (which stamps `submission_valid: false`). The [Troubleshooting](#troubleshooting) entry for this lock lists the exact flag forms. | Submission validity requires a known public corpus identity; arbitrary local dirs are not hash-verifiable. |
+| Loader is a pinned Weka with-subagents corpus | The dataset must be a with-subagents `--public-dataset` alias or `--hf-weka-dataset semianalysisai/cc-traces-weka-062126` (`weka_hf`). A local `weka_trace` directory is accepted only when `--corpus-sha256` pins its content (verified before the run starts and recorded in `metadata.dataset`); otherwise the run refuses unless you pass `--unsafe-override` (which stamps `submission_valid: false`). The [Troubleshooting](#troubleshooting) entry for this lock lists the exact flag forms. | Submission validity requires a known public corpus identity; arbitrary local dirs are not hash-verifiable. |
 | `--benchmark-duration >= 900` (defaults to 1800 when unset) | The run lasts at least 15 minutes; if omitted, it runs for 30 minutes | Steady-state needs time to stabilize; short runs are noise. |
 | No client-side input truncation | `--synthesis-max-isl` — the file-based synthesis ISL filter — is rejected because it drops traces whose input length exceeds the cap (the `--public-dataset` corpus has no synthesis filter, so there the flag has no effect either way) | Truncating prompts on the client side would falsify the workload. |
 | `--random-seed` is set | If you didn't pass one, AIPerf picks a strong random one and logs it | Reproducibility — every replayed result can be regenerated. |
@@ -745,10 +745,13 @@ HuggingFace Weka loader (`weka_hf`) constrained to that repo. Pass one of:
 - `--hf-weka-dataset semianalysisai/cc-traces-weka-062126` (auto-selects `weka_hf`).
 
 A local `--custom-dataset-type weka_trace --input-file <dir>` (or a bare
-`--input-file <weka-dir>` that auto-detects as `weka_trace`) is accepted for
-offline smoke tests only with `--unsafe-override` — the result is marked
-`submission_valid: false`, because AIPerf cannot fingerprint an arbitrary
-local directory as the public corpus. The same override path applies if you
+`--input-file <weka-dir>` that auto-detects as `weka_trace`) is accepted when
+`--corpus-sha256 <hash>` pins the directory's content; the hash is verified
+before the run starts and recorded in the export's `metadata.dataset`, so the
+result names its corpus rather than claiming the public one (see
+[Pinning a Local Corpus](weka-trace.md#pinning-a-local-corpus)). Without a pin
+it is accepted only with `--unsafe-override`, and the result is marked
+`submission_valid: false`. The same override path applies if you
 intentionally replay a *different* Weka-format corpus under this scenario.
 
 **"scenario `'inferencex-agentx-mvp'` requires `cache_bust.target=first_turn_prefix`; got `<other>`"**

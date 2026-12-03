@@ -2415,6 +2415,19 @@ class CLIConfig(BaseConfig):
         CLIParameter(name=("--unsafe-override",), group=Groups.SCENARIO),
     ] = False
 
+    corpus_sha256: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Pin the --input-file trace corpus (file or directory) to this lowercase hex SHA-256 content "
+            "hash. Verified before the run starts; a mismatch aborts the run and reports the actual hash. A file hashes "
+            "as its bytes; a directory hashes every file beneath it, in sorted path order, as its relative POSIX path, "
+            "a NUL byte, its bytes and a NUL byte. A verified pin lets --scenario accept a local weka_trace corpus "
+            "without --unsafe-override, and is recorded in the profile export's dataset metadata.",
+        ),
+        CLIParameter(name=("--corpus-sha256",), group=Groups.SCENARIO),
+    ] = None
+
     ##############################################################################
     # Warmup
     ##############################################################################

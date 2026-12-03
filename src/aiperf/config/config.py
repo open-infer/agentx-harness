@@ -412,6 +412,22 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
         ),
     ]
 
+    corpus_sha256: Annotated[
+        str | None,
+        Field(
+            default=None,
+            pattern=r"^[0-9a-f]{64}$",
+            description="Pin the default file dataset (a trace file or "
+            "directory) to this lowercase hex SHA-256 content hash. Verified "
+            "against the files before the run starts; a mismatch aborts the run. "
+            "A file hashes as its bytes; a directory hashes every file beneath "
+            "it, in sorted path order, as its relative POSIX path, a NUL byte, "
+            "its bytes and a NUL byte. A verified pin lets a scenario that "
+            "requires a pinned corpus accept a local weka_trace corpus, and is "
+            "recorded in the profile export's dataset metadata.",
+        ),
+    ]
+
     # ==========================================================================
     # VALIDATORS
     # ==========================================================================
@@ -712,6 +728,22 @@ class BenchmarkConfig(BaseConfig, BenchmarkHelpersMixin):
                 "Either set prefix_prompts.shared_system_length (--shared-system-prompt-length), "
                 "pass --system-prompt/--system-prompt-file, "
                 "or switch to cache_bust=warmup_isolation_first_turn."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_corpus_sha256_file_dataset(self) -> Self:
+        """A corpus pin hashes files, so it needs a path-backed file dataset."""
+        if self.corpus_sha256 is None:
+            return self
+        from aiperf.config.dataset import FileDataset
+
+        dataset = self.get_default_dataset()
+        if not isinstance(dataset, FileDataset) or dataset.path is None:
+            raise ValueError(
+                "corpus_sha256 (--corpus-sha256) pins a local trace corpus and "
+                "requires the default dataset to be a file dataset with a path "
+                "(--input-file)."
             )
         return self
 

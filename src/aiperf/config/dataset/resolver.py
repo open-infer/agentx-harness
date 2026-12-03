@@ -116,6 +116,8 @@ class DatasetResolver:
         acc = _DatasetResolution()
         format_map = self._build_format_map()
 
+        self._verify_corpus_pin(run)
+
         for ds in run.cfg.datasets:
             if isinstance(ds, PublicDataset):
                 metadata = plugins.get_public_dataset_loader_metadata(ds.dataset)
@@ -126,6 +128,31 @@ class DatasetResolver:
             self._resolve_one(name=ds.name, ds=ds, format_map=format_map, acc=acc)
 
         self._publish(run, acc)
+
+    @staticmethod
+    def _verify_corpus_pin(run: BenchmarkRun) -> None:
+        """Check the default file dataset against its ``corpus_sha256`` pin.
+
+        Runs on every resolution (not only on a dataset-cache miss), so a run
+        never starts on a corpus whose bytes differ from the pinned hash.
+        """
+        expected = run.cfg.corpus_sha256
+        if expected is None:
+            return
+        from aiperf.dataset.mmap_cache import hash_input_path
+
+        dataset = run.cfg.get_default_dataset()
+        path = dataset.path.resolve()  # type: ignore[union-attr]
+        if not path.exists():
+            raise FileNotFoundError(f"Dataset '{dataset.name}' file not found: {path}")
+        actual = hash_input_path(path)
+        if actual != expected:
+            raise ValueError(
+                f"Dataset '{dataset.name}' at {path} does not match "
+                f"--corpus-sha256 {expected}: its content hash is {actual}."
+            )
+        run.resolved.verified_corpus_sha256 = actual
+        _logger.info(f"Verified corpus {path} sha256={actual}")
 
     @staticmethod
     def _publish(run: BenchmarkRun, acc: _DatasetResolution) -> None:

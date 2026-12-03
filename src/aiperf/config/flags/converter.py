@@ -612,6 +612,8 @@ def _apply_scenario_fields(nested: dict[str, Any], cli: CLIConfig) -> None:
         nested["scenario"] = cli.scenario
     if "unsafe_override" in set_fields:
         nested["unsafe_override"] = cli.unsafe_override
+    if "corpus_sha256" in set_fields:
+        nested["corpus_sha256"] = cli.corpus_sha256
 
 
 def _apply_parameter_sweep_meta_to_sweep(

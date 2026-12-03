@@ -278,6 +278,8 @@ def _apply_scenario_overrides(out: dict[str, Any], cli: CLIConfig) -> None:
         out["scenario"] = cli.scenario
     if "unsafe_override" in set_fields:
         out["unsafe_override"] = cli.unsafe_override
+    if "corpus_sha256" in set_fields:
+        out["corpus_sha256"] = cli.corpus_sha256
 
 
 def _apply_optional_section(

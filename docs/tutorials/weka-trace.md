@@ -104,7 +104,7 @@ The HuggingFace path and the file-based `--input-file` path produce **byte-ident
 | `--public-dataset semianalysis_cc_traces_weka` (HuggingFace, legacy/default no-subagents alias) | Legacy/default pinned alias for the same current no-subagents corpus as `semianalysis_cc_traces_weka_no_subagents`. |
 | `--public-dataset semianalysis_cc_traces_weka_with_subagents` (HuggingFace, with subagents) | Rolling with-subagents alias tracking the current default corpus (062126) for zero-setup runs with full subagent SPAWN/JOIN topology. 393 traces. |
 
-Existing Weka tunables work identically in both paths: `--synthesis-max-isl`, `--synthesis-max-osl`, `--inter-turn-delay-cap-seconds`, `--trace-idle-gap-cap-seconds`, `--ignore-trace-delays`, `--use-think-time-only`, `--cache-bust`, the per-trace model rewriting rules below — same flags, same behavior, same output bytes on the wire. `--trace-idle-gap-cap-seconds` is a runtime AgentX watchdog and does not rewrite either loader's dataset timestamps. For `--scenario inferencex-agentx-mvp`, the validator accepts a with-subagents `--public-dataset` alias or `weka_hf` constrained to `semianalysisai/cc-traces-weka-062126` for `submission_valid: true`; a local `weka_trace` directory requires `--unsafe-override` (stamps `submission_valid: false`) because corpus identity is not fingerprintable; it does not accept the no-subagents aliases. That scenario permits an explicit `--trace-idle-gap-cap-seconds`, forbids the per-turn `--inter-turn-delay-cap-seconds`, and retains the global `--system-idle-gap-cap-seconds` guard.
+Existing Weka tunables work identically in both paths: `--synthesis-max-isl`, `--synthesis-max-osl`, `--inter-turn-delay-cap-seconds`, `--trace-idle-gap-cap-seconds`, `--ignore-trace-delays`, `--use-think-time-only`, `--cache-bust`, the per-trace model rewriting rules below — same flags, same behavior, same output bytes on the wire. `--trace-idle-gap-cap-seconds` is a runtime AgentX watchdog and does not rewrite either loader's dataset timestamps. For `--scenario inferencex-agentx-mvp`, the validator accepts a with-subagents `--public-dataset` alias or `weka_hf` constrained to `semianalysisai/cc-traces-weka-062126` for `submission_valid: true`; a local `weka_trace` directory requires `--corpus-sha256 <hash>` pinning its content, or `--unsafe-override` (stamps `submission_valid: false`); it does not accept the no-subagents aliases. That scenario permits an explicit `--trace-idle-gap-cap-seconds`, forbids the per-turn `--inter-turn-delay-cap-seconds`, and retains the global `--system-idle-gap-cap-seconds` guard.
 
 For newly published compatible HuggingFace Weka trace corpora, pass `--hf-weka-dataset <repo>` — it auto-selects the neutral `weka_hf` loader (passing `--public-dataset weka_hf` explicitly is equivalent):
 
@@ -157,9 +157,29 @@ aiperf profile \
     ...
 ```
 
-Local `weka_trace` under the scenario always needs `--unsafe-override`
-(stamps `submission_valid: false`). For a valid submission, use a pinned
-`--public-dataset` with-subagents alias instead — see [InferenceX AgentX MVP](agentx-mvp.md).
+Local `weka_trace` under the scenario needs either `--corpus-sha256 <hash>`,
+which pins the directory's content and is verified before the run starts, or
+`--unsafe-override` (stamps `submission_valid: false`). To replay the public
+SemiAnalysis corpus, use a pinned `--public-dataset` with-subagents alias
+instead — see [InferenceX AgentX MVP](agentx-mvp.md).
+
+#### Pinning a Local Corpus
+
+`--corpus-sha256` takes the lowercase hex SHA-256 content hash of the
+`--input-file` path. A file hashes as its bytes (`sha256sum <file>`). A
+directory hashes every file beneath it, in sorted path order, as its relative
+POSIX path, a NUL byte, its bytes and a NUL byte. Compute it with:
+
+```bash
+python -c "import sys; from pathlib import Path; from aiperf.dataset.mmap_cache import hash_input_path; print(hash_input_path(Path(sys.argv[1])))" traces/
+```
+
+The hash is checked against the files before any service starts, so a run never
+starts on a corpus that differs from the pin; a mismatch aborts and reports the
+actual hash. The profile export records the pin under `metadata.dataset`
+(`source_type: file`, `path`, `sha256`), so a pinned local corpus stays
+distinguishable from the public corpus. The pin does not relax any other
+scenario rule: the duration floor and every replay lock still apply.
 
 For the full mechanics (trajectory selection, recycle queue, warmup barrier) and the locked submission rules on top, see [InferenceX AgentX MVP](agentx-mvp.md).
 

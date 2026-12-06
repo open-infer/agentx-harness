@@ -1330,6 +1330,40 @@ class TestWarmupEarlyAbort:
 
         abort_cb.assert_awaited_once()
 
+    @pytest.mark.parametrize(
+        "error,cancelled,expected",
+        [
+            (
+                "code=400 type='BadRequest'\nmessage='too long'",
+                False,
+                "cause: code=400 type='BadRequest' message='too long'",
+            ),
+            (None, True, "cause: cancelled"),
+        ],
+    )
+    async def test_abort_log_line_names_the_cause(
+        self, early_abort_handler, monkeypatch, error, cancelled, expected
+    ):
+        """The abort line ends with the failing request's error, on one line."""
+        from aiperf.credit import callback_handler as module
+
+        lines: list[str] = []
+        monkeypatch.setattr(
+            module._logger,
+            "warning",
+            lambda msg: lines.append(msg() if callable(msg) else msg),
+        )
+        credit = make_credit(turn_index=0, num_turns=3, phase=CreditPhase.WARMUP)
+        credit_return = CreditReturn(
+            credit=credit, cancelled=cancelled, first_token_sent=False, error=error
+        )
+
+        await early_abort_handler.on_credit_return("worker-1", credit_return)
+
+        assert len(lines) == 1
+        assert lines[0].startswith("Terminal warmup failure for trace ")
+        assert lines[0].endswith(expected)
+
     async def test_subsequent_warmup_failures_do_not_refire_abort(
         self, early_abort_handler, abort_cb, warmup_strategy
     ):

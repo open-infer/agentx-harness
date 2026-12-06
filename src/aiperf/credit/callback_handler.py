@@ -307,9 +307,13 @@ class CreditCallbackHandler:
         if self._on_warmup_abort is None or self._warmup_abort_triggered:
             return
         self._warmup_abort_triggered = True
+        # The cause ends the line, so a caller reading the log can tell a refused request
+        # (a 4xx such as a context overflow) from an overloaded server (429, 5xx, timeout).
+        cause = "cancelled" if credit_return.cancelled else str(credit_return.error)
+        cause = cause.replace("\n", " ")
         _logger.warning(
             lambda: f"Terminal warmup failure for trace {credit.conversation_id}; "
-            f"aborting run early (broadcasting ProfileCancelCommand)."
+            f"aborting run early (broadcasting ProfileCancelCommand). cause: {cause}"
         )
         try:
             await self._on_warmup_abort()

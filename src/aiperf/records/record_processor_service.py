@@ -48,6 +48,13 @@ from aiperf.records.inference_result_parser import InferenceResultParser
 if TYPE_CHECKING:
     from aiperf.config.resolution.plan import BenchmarkRun
 
+_CANCELLED_AT_STOP_METRIC_TAGS: frozenset[str] = frozenset({"time_to_first_token"})
+"""Metrics kept on a request cancelled in flight at the phase's hard stop.
+
+Only a first token that actually arrived before the cancel is a real
+measurement; latency, output length and throughput of a request that never
+finished would be fabricated from a truncated stream, so they are dropped."""
+
 
 class RecordProcessor(PullClientMixin, BaseComponentService):
     """RecordProcessor is responsible for processing the records and pushing them to the RecordsManager.
@@ -302,6 +309,19 @@ class RecordProcessor(PullClientMixin, BaseComponentService):
             return
         record = message.record
 
+        if getattr(record, "cancelled_at_stop", False) is True:
+            # Export-only: the credit was returned as cancelled, so no barrier
+            # waits on this record and dropping it on failure cannot hang the
+            # run. It must NOT take the error-forward path below, which would
+            # count it.
+            try:
+                await self._forward_cancelled_at_stop_record(message, record)
+            except Exception as e:  # noqa: BLE001
+                self.exception(
+                    f"Failed to forward cancelled in-flight record; dropping: {e!r}"
+                )
+            return
+
         # Capture last response timestamp before parsing frees raw SSE data.
         last_response_perf_ns = (
             record.responses[-1].perf_ns if record.responses else None
@@ -432,6 +452,54 @@ class RecordProcessor(PullClientMixin, BaseComponentService):
                 metadata=metadata,
                 records=all_records,
                 error=error,
+            )
+        )
+
+    async def _forward_cancelled_at_stop_record(
+        self, message: InferenceResultsMessage, record: RequestRecord
+    ) -> None:
+        """Forward a request that was cut off in flight at the phase's hard stop.
+
+        The metadata carries the real start, the cancellation time and
+        ``was_cancelled``; ``request_end_ns`` is None because the request never
+        ended, and ``cancelled_at_stop`` tells the RecordsManager to route it to
+        the per-record export only. Of the metrics, only TTFT survives, and only
+        when a first token arrived before the cancel (see
+        ``_CANCELLED_AT_STOP_METRIC_TAGS``). No error: the stop is ours, not the
+        server's. Observers (raw/outputs export) are skipped.
+        """
+        parsed_record = await self.inference_result_parser.parse_request_record(record)
+        metadata = self._create_metric_record_metadata(
+            record, message.service_id
+        ).model_copy(update={"request_end_ns": None, "cancelled_at_stop": True})
+
+        metrics: dict[str, Any] = {}
+        for record_type, producer in self._producers:
+            if record_type != "metric_records":
+                continue
+            produced = await producer.process_record(parsed_record, metadata)
+            metrics.update(
+                (tag, value)
+                for tag, value in produced.metrics.items()
+                if tag in _CANCELLED_AT_STOP_METRIC_TAGS
+            )
+
+        record_data = MetricRecordsData(
+            metadata=metadata,
+            metrics=metrics,
+            trace_data=record.trace_data,
+            error=None,
+        )
+        record.responses = None
+        record.trace_data = None
+        record.request_headers = None
+        parsed_record.responses = None
+        await self.records_push_client.push(
+            RecordsMessage(
+                service_id=self.service_id,
+                metadata=metadata,
+                records=[record_data],
+                error=None,
             )
         )
 

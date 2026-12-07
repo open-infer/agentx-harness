@@ -20,6 +20,7 @@ from aiperf.common.models import (
     TextResponse,
 )
 from aiperf.transports.aiohttp_trace import create_aiohttp_trace_config
+from aiperf.transports.base_transports import attach_in_flight_record
 from aiperf.transports.http_defaults import AioHttpDefaults, SocketDefaults
 from aiperf.transports.sse_utils import AsyncSSEStreamReader
 
@@ -130,6 +131,9 @@ class AioHttpClient(AIPerfLoggerMixin):
             collect_chunks=collect_chunks,
         )
 
+        # Set once the request is actually issued (start time re-paired below);
+        # a cancel before that point has no request to report.
+        request_started = False
         try:
             # Make raw HTTP request with precise timing using aiohttp
             # Create a new session for each request with unique trace config
@@ -155,6 +159,7 @@ class AioHttpClient(AIPerfLoggerMixin):
                 # to keep the (wall, perf) pairing used by compute_time_ns.
                 record.start_perf_ns = time.perf_counter_ns()
                 record.timestamp_ns = time.time_ns()
+                request_started = True
                 async with session.request(
                     method, url, data=data, headers=headers, **kwargs
                 ) as response:
@@ -283,7 +288,7 @@ class AioHttpClient(AIPerfLoggerMixin):
             record.end_perf_ns = time.perf_counter_ns()
             self.error(f"Error in SSE response: {e!r}")
             record.error = ErrorDetails.from_exception(e)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
             # Task was cancelled externally (e.g., credit cancellation from router)
             # Record the cancellation and re-raise to allow proper cleanup
             record.end_perf_ns = time.perf_counter_ns()
@@ -293,6 +298,10 @@ class AioHttpClient(AIPerfLoggerMixin):
                 message="Request cancelled by external signal",
                 code=499,  # Client Closed Request
             )
+            # Hand the partial record (start time, any responses received so
+            # far) up with the exception so the worker can export it.
+            if request_started:
+                attach_in_flight_record(exc, record)
             self.debug("Request cancelled by external signal")
             raise
         except Exception as e:

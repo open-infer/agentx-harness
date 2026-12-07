@@ -955,6 +955,14 @@ class RecordsManager(PullClientMixin, BaseComponentService):
 
         phase = message.metadata.benchmark_phase
 
+        # Requests cut off in flight at the phase's hard stop are export-only:
+        # their credits were returned as cancelled, so they sit outside the
+        # completion barrier, and they must not reach the records tracker, the
+        # error tracker or any accumulator.
+        if getattr(message.metadata, "cancelled_at_stop", None) is True:
+            await self._export_cancelled_at_stop(message)
+            return
+
         # Context-overflow records in AGENTIC_REPLAY scenarios bypass normal
         # user-facing per-record processing but still advance the records-side
         # success counter so the completion barrier converges. Keep only a
@@ -998,6 +1006,30 @@ class RecordsManager(PullClientMixin, BaseComponentService):
             and self._check_all_records_received(phase)
         ):
             await self._handle_all_records_received_once(phase)
+
+    async def _export_cancelled_at_stop(self, message: RecordsMessage) -> None:
+        """Hand a cancelled-in-flight record to the per-record export only.
+
+        Only stream exporters that declare ``exports_cancelled_at_stop`` see it
+        (the profile_export JSONL writer): the metrics accumulators and live
+        telemetry streamers would fold a truncated request into aggregates.
+        """
+        exporters = [
+            exporter
+            for exporter in self._stream_exporters.values()
+            if getattr(exporter, "exports_cancelled_at_stop", False) is True
+        ]
+        for record in message.records:
+            if not isinstance(record, MetricRecordsData):
+                continue
+            for exporter in exporters:
+                try:
+                    await exporter.process_record(record)
+                except Exception as e:  # noqa: BLE001 - export-only, never counted
+                    self.error(
+                        f"{exporter.__class__.__name__} failed to export a "
+                        f"cancelled in-flight record: {e!r}"
+                    )
 
     async def _handle_context_overflow_skip(
         self, message: RecordsMessage, phase: CreditPhase

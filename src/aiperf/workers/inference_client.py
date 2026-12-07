@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -21,6 +22,7 @@ from aiperf.common.models import (
 from aiperf.common.redact import redact_headers
 from aiperf.plugin import plugins
 from aiperf.plugin.enums import PluginType, TransportType
+from aiperf.transports.base_transports import attach_in_flight_record, in_flight_record
 
 if TYPE_CHECKING:
     from aiperf.transports.base_transports import FirstTokenCallback
@@ -209,7 +211,25 @@ class InferenceClient(AIPerfLifecycleMixin):
             )
         if self.is_trace_enabled and request_info.turns:
             self.trace(f"Calling inference API for turn: {request_info.turns[-1]}")
-        record = await self._send_request_internal(request_info, first_token_callback)
+        try:
+            record = await self._send_request_internal(
+                request_info, first_token_callback
+            )
+        except asyncio.CancelledError as exc:
+            # A request cancelled on the wire re-raises; enrich its partial
+            # record exactly as a returned one so the worker can export it.
+            partial = in_flight_record(exc)
+            if partial is not None:
+                request_info.endpoint_headers = (
+                    redact_headers(request_info.endpoint_headers) or {}
+                )
+                attach_in_flight_record(
+                    exc,
+                    self._finalize_request_record(
+                        record=partial, request_info=request_info
+                    ),
+                )
+            raise
         # Redact sensitive headers on the request_info now that the transport has
         # consumed them.  This prevents raw credentials from flowing back through
         # ZMQ messages (which are TRACE-logged as serialised JSON / repr).

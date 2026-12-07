@@ -36,6 +36,26 @@ It is used to release prefill concurrency.
 """
 
 
+_IN_FLIGHT_RECORD_ATTR = "aiperf_in_flight_record"
+
+
+def attach_in_flight_record(exc: BaseException, record: RequestRecord) -> None:
+    """Attach the partial record of a request that was on the wire when it was
+    cancelled to the propagating ``CancelledError``.
+
+    A cancelled request task re-raises rather than returning its record, so the
+    record would otherwise be lost. The transport attaches it only once the
+    request has actually started (an unsent request has nothing to report); the
+    worker decides whether to emit it (see ``Worker._emit_cancelled_at_stop_record``).
+    """
+    setattr(exc, _IN_FLIGHT_RECORD_ATTR, record)
+
+
+def in_flight_record(exc: BaseException) -> RequestRecord | None:
+    """Return the record attached by ``attach_in_flight_record``, if any."""
+    return getattr(exc, _IN_FLIGHT_RECORD_ATTR, None)
+
+
 def _remove_headers_case_insensitive(
     headers: dict[str, str], names: tuple[str, ...]
 ) -> None:

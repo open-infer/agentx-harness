@@ -237,10 +237,11 @@ class MetricRecordMetadata(AIPerfBaseModel):
         description="The wall clock timestamp of the request acknowledgement from the server, measured as time.time_ns(), if applicable. "
         "This is only applicable to streaming requests, and servers that send 200 OK back immediately after the request is received.",
     )
-    request_end_ns: int = Field(
-        ...,
+    request_end_ns: int | None = Field(
+        default=None,
         description="The wall clock timestamp of the request end time measured as time.time_ns(). If the request failed, "
-        "this will be the time of the error.",
+        "this will be the time of the error. None only for a request cut off in flight by the phase's "
+        "hard stop (``cancelled_at_stop``), which never ended.",
     )
     worker_id: str = Field(
         ..., description="The ID of the AIPerf worker that processed the request."
@@ -287,6 +288,13 @@ class MetricRecordMetadata(AIPerfBaseModel):
         "accumulators (latency/throughput/etc.), and the stream exporters. Net effect: "
         "the overflow event doesn't show up in any user-facing metric, while the run "
         "still terminates cleanly.",
+    )
+    cancelled_at_stop: bool | None = Field(
+        default=None,
+        description="True iff this request was still in flight when its credit was cancelled at the "
+        "phase's hard stop (duration + grace period). Such a record is exported to the per-record JSONL "
+        "for observability only: it is not counted by the completion barrier, the error tracker or any "
+        "accumulator, so it changes no count or aggregate. None (absent on disk) for every other record.",
     )
     agent_depth: int = Field(
         default=0,
@@ -1189,6 +1197,12 @@ class RequestRecord(AIPerfBaseModel):
         description="Comprehensive trace data captured via a trace config. "
         "Includes detailed timing for connection establishment, DNS resolution, request/response events, etc. "
         "The type of the trace data is determined by the transport and library used.",
+    )
+    cancelled_at_stop: bool = Field(
+        default=False,
+        description="True iff the worker's credit for this request was cancelled at the phase's hard stop "
+        "while the request was in flight. The record carries what was observed up to the cancel and is "
+        "routed to the per-record export only (see ``MetricRecordMetadata.cancelled_at_stop``).",
     )
 
     @field_validator("trace_data", mode="before")

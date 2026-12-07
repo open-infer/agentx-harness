@@ -923,6 +923,9 @@ class DataLoader(AIPerfLoggerMixin):
         records = self._read_jsonl_with_error_handling(
             jsonl_path, parse_line, raise_on_empty=True, file_description="JSONL"
         )
+        # Requests cut off in flight at the phase's hard stop are exported for
+        # observability only and are not part of any plotted distribution.
+        records = [r for r in records if not r.get("cancelled_at_stop")]
 
         df = pd.DataFrame(records)
         self.info(f"Loaded {len(df)} records from {jsonl_path}")

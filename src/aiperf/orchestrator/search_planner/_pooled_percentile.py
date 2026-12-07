@@ -71,6 +71,10 @@ def _samples_from_jsonl(raw: bytes, metric_tag: str) -> list[float]:
             row = orjson.loads(line)
         except orjson.JSONDecodeError:
             continue
+        # A request cut off in flight at the phase's hard stop is exported for
+        # observability only; it is not a sample of any aggregate.
+        if (row.get("metadata") or {}).get("cancelled_at_stop"):
+            continue
         metric = row.get("metrics", {}).get(metric_tag)
         if not isinstance(metric, dict):
             continue

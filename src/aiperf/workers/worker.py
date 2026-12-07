@@ -16,6 +16,7 @@ from aiperf.common.enums import (
     CommAddress,
     CommandType,
     ConversationBranchMode,
+    CreditPhase,
     MemoryMapFormat,
     MessageType,
 )
@@ -84,6 +85,7 @@ from aiperf.dataset.protocols import DatasetClientStoreProtocol
 from aiperf.plugin import plugins
 from aiperf.plugin.enums import PluginType
 from aiperf.records.payload_retention import resolve_strip_record_payload_bytes
+from aiperf.transports.base_transports import in_flight_record
 from aiperf.workers.inference_client import InferenceClient
 from aiperf.workers.session_manager import UserSession, UserSessionManager
 
@@ -971,7 +973,9 @@ class Worker(BaseComponentService, ProcessHealthMixin):
             # record, or the RecordsManager completion barrier (which has no
             # timeout) hangs waiting for it. If processing failed before any
             # record was emitted, forward an error record now. Cancelled credits
-            # are excluded from the barrier target, so they need no record.
+            # are excluded from the barrier target, so they need no record (a
+            # profiling request cancelled on the wire is still exported, outside
+            # the barrier: see _emit_cancelled_at_stop_record).
             #
             # The emit MUST NOT abort the credit return below: if it raised, the
             # finally would exit early, ``returned`` would stay False, and the
@@ -1085,14 +1089,52 @@ class Worker(BaseComponentService, ProcessHealthMixin):
                 credit_context, x_request_id, x_correlation_id, first_token_callback
             )
 
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
             credit_context.cancelled = True
+            self._emit_cancelled_at_stop_record(credit_context, exc)
             raise
         except Exception as e:
             credit_context.error = ErrorDetails.from_exception(e)
             self.exception(f"Error processing credit: {e!r}")
         finally:
             self._handle_terminal_disposition(credit, credit_context, x_correlation_id)
+
+    def _emit_cancelled_at_stop_record(
+        self, credit_context: CreditContext, exc: asyncio.CancelledError
+    ) -> None:
+        """Export a profiling request that was on the wire when its credit was
+        cancelled at the phase's hard stop (duration + grace period).
+
+        Without this record a request cut off at the stop leaves no trace in the
+        per-record export, so a lane that wedged (sent a request that never got
+        a first token) is invisible. The transport attaches the partial record
+        to the cancellation only once the request was sent, so an unsent credit
+        exports nothing. WARMUP cancels are left as they were.
+
+        The record is marked ``cancelled_at_stop`` and is export-only: the
+        credit is still returned as cancelled, ``record_emitted`` and the task
+        stats are untouched, and the RecordsManager keeps it out of the
+        completion barrier, the error tracker and every accumulator. Its error
+        is cleared: a cancel at our own stop is not a server failure.
+
+        Never raises -- it runs on the cancellation path, which must re-raise.
+        """
+        try:
+            record = in_flight_record(exc)
+            if record is None or credit_context.credit.phase != CreditPhase.PROFILING:
+                return
+            record.cancelled_at_stop = True
+            record.error = None
+            self.execute_async(
+                self._push_inference_result(
+                    InferenceResultsMessage(service_id=self.service_id, record=record)
+                )
+            )
+        except Exception as e:  # noqa: BLE001 - must not mask the cancellation
+            self.exception(
+                f"Failed to export cancelled in-flight record for credit "
+                f"{credit_context.credit.id}: {e!r}"
+            )
 
     def _make_first_token_callback(
         self, credit_context: CreditContext

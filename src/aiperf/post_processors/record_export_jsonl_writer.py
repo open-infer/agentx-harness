@@ -29,6 +29,11 @@ class RecordExportJSONLWriter(
     when ``artifacts.export_level`` is not ``RECORDS`` or ``RAW``.
     """
 
+    exports_cancelled_at_stop = True
+    """Also receives requests cancelled in flight at the phase's hard stop
+    (``MetricRecordMetadata.cancelled_at_stop``), which RecordsManager routes
+    to this per-record export and to nothing that aggregates."""
+
     def __init__(
         self,
         service_id: str,
@@ -71,7 +76,13 @@ class RecordExportJSONLWriter(
             )
             # Skip records with no displayable metrics UNLESS they have an error
             # (error records should always be exported for debugging/analysis)
-            if not display_metrics and not record_data.error:
+            # or were cut off in flight at the stop (a request that never got a
+            # first token has no metric, and its record is the whole point).
+            if (
+                not display_metrics
+                and not record_data.error
+                and not record_data.metadata.cancelled_at_stop
+            ):
                 return
 
             # Convert trace data to export format (wall-clock timestamps) if enabled

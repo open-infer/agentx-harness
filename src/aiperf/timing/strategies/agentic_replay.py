@@ -25,8 +25,8 @@ turn). Streams whose first request is at/after t* (``next_turn_index == 0``)
 have nothing to warm. By default the priming
 requests are SPREAD -- aligned globally on t* so every trajectory's t* lands
 at the warmup end (see ``_execute_warmup``); ``--burst-phase-starts`` fires
-them all at once instead. The phase exits via the standard
-``SendingCompleteStopCondition`` plus ``grace_period_sec=inf`` semantics
+them all at once instead (``--steady-phase-starts`` keeps the spread). The
+phase exits via the standard ``SendingCompleteStopCondition`` plus ``grace_period_sec=inf`` semantics
 already in CreditPhaseConfig (count-driven: every turn-n-1 must return).
 
 Warmup-failure accumulation: terminal failures (``credit_return.error`` or
@@ -38,14 +38,38 @@ aborts PROFILING so steady-state metrics aren't silently biased by a
 degraded trajectory pool.
 
 PROFILING: each stream resumes at its first turn at/after t*
-(``next_turn_index``). Default dispatch subtracts one phase-wide minimum from
-every stream's recorded offset: the earliest eligible request fires at
-profiling-time 0 while all cross-trajectory spacing and ordering are preserved.
-``--burst-phase-starts`` instead collapses each lane's first eligible request
-to profiling-time 0. Accelerated cache warmup synthesizes a new replay boundary
-at the warmup handoff and carries each live stream's full next-turn delay into
-profiling; time spent waiting for the global warmup barrier does not consume
-that delay. Subsequent turns honor trace inter-turn
+(``next_turn_index``) with a recorded offset on its tree's shared replay clock.
+Accelerated cache warmup synthesizes a new replay boundary at the warmup
+handoff: with timestamps, a live stream's offset is its next turn's timestamp
+minus the tree's sampled origin t*, i.e. the trace's whole recorded span since
+t* (warmup replayed the turns in that span at zero delay); without timestamps
+it is the recorded end-to-start gap to the next turn (``_handoff_delay_ms``).
+Time spent waiting for the global warmup barrier does not consume either.
+How those offsets become profiling dispatch times depends on the mode:
+
+- default: one phase-wide minimum is subtracted from every offset, so the
+  earliest eligible request fires at profiling-time 0 and all
+  cross-trajectory spacing is preserved. After an accelerated warmup this
+  means a lane waits for (its span since t*) - (the smallest span), bounded
+  only by the per-trace idle cap, so lanes ramp in over minutes.
+- ``--burst-phase-starts``: each lane subtracts its own minimum, so every
+  lane's first eligible request fires at profiling-time 0 (a synchronized
+  herd). It also fires the WARMUP priming requests all at once.
+- ``--steady-phase-starts``: each lane is anchored on the recorded end
+  (``timestamp + api_time``, or the start timestamp without an api time) of
+  the last request it already sent, across every stream of its tree, live or
+  completed during warmup (``_lane_last_sent_end_offset_ms``). Each stream
+  fires at its next turn's recorded start minus that end, measured from the
+  profiling start (at once if negative): the gap a steady-state lane would
+  leave after its latest request, whichever stream sent it, with the tree's
+  recorded spacing kept. Without timestamps it falls back to the earliest
+  stream's own end-to-start delay (``_handoff_delay_ms``). No minimum is
+  subtracted. WARMUP keeps the default spread.
+
+In every mode, a lane left with no live stream by an accelerated warmup
+starts a fresh trace at turn 0 with offset 0 (it fires at profiling-time 0),
+and the per-trace and system idle caps still bound every wait.
+Subsequent turns honor trace inter-turn
 ``delay_ms`` from the original trace timeline. Gated parents fire their
 join turn when blocking children complete. When a root session reaches its
 final turn AND its whole tree (root + every descendant subagent) has drained,
@@ -75,7 +99,11 @@ from aiperf.common.scenario.context_overflow import is_context_overflow_response
 from aiperf.credit.dispatch import ChildDispatchResult, TurnAdmission
 from aiperf.credit.structs import TurnToSend
 from aiperf.timing.conversation_source import SampledSession
-from aiperf.timing.replay_dependencies import ReplayResumeBoundary
+from aiperf.timing.replay_dependencies import (
+    RecordedTurnInterval,
+    ReplayResumeBoundary,
+    ReplayTurnKey,
+)
 from aiperf.timing.session_arrivals import (
     SessionArrivalConfig,
     session_arrival_offsets,
@@ -261,6 +289,13 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
             profiling_phase = phases[0] if phases else None
         self._burst_phase_starts: bool = (
             getattr(profiling_phase, "burst_phase_starts", False) is True
+        )
+        # ``--steady-phase-starts``: PROFILING anchors each lane on the recorded
+        # end of its last sent request (see ``_steady_lane_t0_offset_ms``).
+        # WARMUP keeps the default spread. Config validation refuses it with
+        # burst.
+        self._steady_phase_starts: bool = (
+            getattr(profiling_phase, "steady_phase_starts", False) is True
         )
         system_idle_cap_s = getattr(
             profiling_phase, "system_idle_gap_cap_seconds", None
@@ -1233,8 +1268,11 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         provide a common clock for every stream in a tree.  Subtracting the
         tree's sampled replay origin preserves the original flattened order
         and spacing across roots, children, sidecars, and gated joins.  The
-        profiling phase later subtracts one phase-wide minimum so the earliest
-        request starts immediately without turning the rest into a burst.
+        profiling phase later subtracts an anchor from these offsets: one
+        phase-wide minimum by default, each lane's minimum with
+        ``--burst-phase-starts``, or, with ``--steady-phase-starts``, the end
+        of the last request the lane sent across its whole tree (so its
+        earliest next stream fires after that recorded gap).
 
         Timestamp-less datasets have no shared clock, so retain the legacy
         per-stream end-to-start delay as the best available fallback.
@@ -1352,7 +1390,13 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         arrivals_start = asyncio.get_running_loop().time()
         phase_t0_offset_ms = self._profiling_phase_t0_offset_ms()
         spread_s = self._profiling_spread_seconds()
-        mode = "burst" if self._burst_phase_starts else "spread"
+        mode = (
+            "burst"
+            if self._burst_phase_starts
+            else "steady"
+            if self._steady_phase_starts
+            else "spread"
+        )
         self.info(
             f"PROFILING execute: resuming {len(self.conversation_source.trajectories)} "
             f"trajectory sessions ({mode}; first-request spread {spread_s:.1f}s)"
@@ -1420,7 +1464,8 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         """Window over which each trajectory's FIRST request fires, in seconds.
 
         Per trajectory the first request is its earliest dispatchable stream
-        (t0=0 spread, or t0=lane-min burst). This returns max-minus-min of those per-trajectory
+        (t0=0 spread, t0=lane-min burst, or t0=the end of the lane's last sent
+        request steady). This returns max-minus-min of those per-trajectory
         first-request offsets -- the ramp-in window. Later streams in a
         trajectory (subagents that spawn further out at their own faithful
         offsets) are excluded: including them would report the full per-
@@ -1437,15 +1482,25 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
             if not dispatchable:
                 continue
             lane_offsets = [s.next_dispatch_offset_ms for s in dispatchable]
-            lane_t0 = min(lane_offsets) if self._burst_phase_starts else 0.0
-            first_offsets.append(min(lane_offsets) - lane_t0)
+            if self._burst_phase_starts:
+                lane_t0 = min(lane_offsets)
+            elif self._steady_phase_starts:
+                lane_t0 = self._steady_lane_t0_offset_ms(
+                    trajectory.snapshot, dispatchable
+                )
+            else:
+                lane_t0 = 0.0
+            first_offsets.append(max(0.0, min(lane_offsets) - lane_t0))
         if not first_offsets:
             return 0.0
         return (max(first_offsets) - min(first_offsets)) / MILLIS_PER_SECOND
 
     def _profiling_phase_t0_offset_ms(self) -> float:
-        """Global spread anchor that starts the earliest request at phase zero."""
-        if self._burst_phase_starts:
+        """Global spread anchor that starts the earliest request at phase zero.
+
+        Burst and steady anchor per lane instead, so this is 0.0 for them.
+        """
+        if self._burst_phase_starts or self._steady_phase_starts:
             return 0.0
         offsets: list[float] = []
         for trajectory in self.conversation_source.trajectories:
@@ -1457,6 +1512,107 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
                 if not state.waiting_on_children
             )
         return min(offsets, default=0.0)
+
+    def _steady_lane_t0_offset_ms(
+        self, snapshot: TrajectorySnapshot, dispatchable: list[ConversationState]
+    ) -> float:
+        """Per-lane anchor for ``--steady-phase-starts``.
+
+        Re-anchors the lane's shared replay clock on the recorded end of the
+        last request the lane has already sent (``_lane_last_sent_end_offset_ms``),
+        across every stream of its tree. Each stream then fires at its next
+        turn's recorded start minus that end, measured from the profiling
+        start (at once when it is negative): the earliest stream waits the
+        gap a steady-state lane would leave after its latest request, whichever
+        stream sent it, and the other streams keep their recorded spacing on
+        the shared clock.
+
+        Without a recorded end on the lane's clock (timestamp-less traces, or a
+        lane that starts a fresh trace at handoff), the earliest stream falls
+        back to its own per-stream end-to-start delay (``_handoff_delay_ms``),
+        and a stream with no earlier turn fires at offset zero, as in the
+        default mode. Ties on the earliest offset resolve to the first state in
+        snapshot order (handoff snapshots sort roots first).
+        """
+        earliest = min(dispatchable, key=lambda state: state.next_dispatch_offset_ms)
+        end_offset_ms = self._lane_last_sent_end_offset_ms(snapshot, earliest)
+        if end_offset_ms is not None:
+            return end_offset_ms
+        gap_ms = (
+            self._handoff_delay_ms(earliest.conversation_id, earliest.next_turn_index)
+            if earliest.next_turn_index > 0
+            else 0.0
+        )
+        return earliest.next_dispatch_offset_ms - gap_ms
+
+    def _lane_last_sent_end_offset_ms(
+        self, snapshot: TrajectorySnapshot, earliest: ConversationState
+    ) -> float | None:
+        """Latest recorded end of a request the lane already sent, as an offset.
+
+        The sent requests are each stream's turn ``next_turn_index - 1``: the
+        handoff's resume boundaries hold every stream of the tree, including
+        ones that completed during warmup (a blocking subagent, a finished
+        flat chain), and the live states repeat the streams still running. A
+        request's end is its recorded ``timestamp_ms + api_time_ms``; without
+        ``api_time_ms`` it is its start timestamp (the Weka duration fallback,
+        ``RecordedTurnInterval.normalized_interval``), and a request without a
+        timestamp is skipped.
+
+        Offsets are ``timestamp - origin`` on the lane's clock, so the origin is
+        recovered from the earliest stream's next turn. Returns None when that
+        turn or every sent request lacks a timestamp.
+        """
+        next_interval = self._recorded_turn_interval(
+            earliest.conversation_id, earliest.next_turn_index
+        )
+        if next_interval is None:
+            return None
+        sent_turn_count: dict[str, int] = {}
+        streams = [
+            (boundary.conversation_id, boundary.next_turn_index)
+            for boundary in snapshot.replay_resume_boundaries
+        ]
+        streams.extend(
+            (state.conversation_id, state.next_turn_index) for state in snapshot.states
+        )
+        for conversation_id, next_turn_index in streams:
+            sent_turn_count[conversation_id] = max(
+                sent_turn_count.get(conversation_id, 0), next_turn_index
+            )
+        last_end_ms: float | None = None
+        for conversation_id, next_turn_index in sent_turn_count.items():
+            if next_turn_index <= 0:
+                continue
+            interval = self._recorded_turn_interval(
+                conversation_id, next_turn_index - 1
+            )
+            if interval is None:
+                continue
+            last_end_ms = (
+                interval[1] if last_end_ms is None else max(last_end_ms, interval[1])
+            )
+        if last_end_ms is None:
+            return None
+        origin_ms = next_interval[0] - earliest.next_dispatch_offset_ms
+        return last_end_ms - origin_ms
+
+    def _recorded_turn_interval(
+        self, conversation_id: str, turn_index: int
+    ) -> tuple[float, float] | None:
+        try:
+            metadata = self.conversation_source.get_metadata(conversation_id)
+        except KeyError:
+            return None
+        if not 0 <= turn_index < len(metadata.turns):
+            return None
+        turn = metadata.turns[turn_index]
+        return RecordedTurnInterval(
+            key=ReplayTurnKey(conversation_id, turn_index),
+            stream_id=conversation_id,
+            start_ms=_as_timestamp_ms(getattr(turn, "timestamp_ms", None)),
+            api_time_ms=_as_timestamp_ms(getattr(turn, "api_time_ms", None)),
+        ).normalized_interval
 
     async def _dispatch_one_profiling_trajectory(
         self, trajectory: Trajectory, lane: int, phase_t0_offset_ms: float
@@ -1776,12 +1932,15 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         Each stream profiles from turn ``next_turn_index`` (the first turn at
         or after t*; its predecessor, if any, was primed during WARMUP).
 
-        Dispatch anchoring depends on ``--burst-phase-starts``. By default one
+        Dispatch anchoring depends on the phase-start mode. By default one
         phase-wide minimum is subtracted from every stream: the earliest
         request starts at profiling-time 0 and all cross-trajectory spacing is
         preserved. With ``--burst-phase-starts`` each trajectory subtracts its
-        own minimum, so every lane starts at profiling-time 0. Relative timing
-        within each trajectory is identical either way.
+        own minimum, so every lane starts at profiling-time 0. With
+        ``--steady-phase-starts`` each trajectory's streams fire after the
+        recorded gap from the end of the last request the lane already sent
+        (``_steady_lane_t0_offset_ms``).
+        Relative timing within each trajectory is identical in all three.
 
         Gated parents (``waiting_on_children``) are not dispatched here; their
         join is seeded with the orchestrator and their gated turn fires at the
@@ -1811,6 +1970,8 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
             t0_offset_ms = min(
                 offset_by_corr[state.x_correlation_id] for state in dispatchable
             )
+        elif self._steady_phase_starts and dispatchable:
+            t0_offset_ms = self._steady_lane_t0_offset_ms(snapshot, dispatchable)
         else:
             t0_offset_ms = phase_t0_offset_ms
 
@@ -1891,6 +2052,7 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
                 self._rootless_lane_outstanding[lane] = len(dispatchable)
         # Spread (default): every lane shares one phase-wide T0, preserving
         # cross-trajectory offsets. Burst: each lane uses its own minimum.
+        # Steady: each lane re-anchors on the end of its last sent request.
         for state in dispatchable:
             session = self.conversation_source.session_for_state(state)
             turn = self._build_turn_for_session(session, state.next_turn_index)

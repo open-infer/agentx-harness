@@ -1924,6 +1924,7 @@ def test_profiling_spread_reports_first_request_per_trajectory_not_all_streams()
     strategy = AgenticReplayStrategy.__new__(AgenticReplayStrategy)
     strategy.conversation_source = src
     strategy._burst_phase_starts = False
+    strategy._steady_phase_starts = False
     assert strategy._profiling_spread_seconds() == pytest.approx(10.0)
 
     # Runtime idle enforcement does not rewrite phase-start scheduling.

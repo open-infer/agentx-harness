@@ -179,6 +179,7 @@ LOADGEN_FIELDS: frozenset[str] = frozenset(
         "request_rate_series",
         "session_arrival_duration",
         "session_arrival_rate",
+        "steady_phase_starts",
         "system_idle_gap_cap_seconds",
         "trace_idle_gap_cap_seconds",
         "trajectory_start_max_ratio",

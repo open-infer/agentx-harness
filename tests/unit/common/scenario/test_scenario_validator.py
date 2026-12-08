@@ -120,6 +120,25 @@ def test_profiling_start_at_is_valid_under_agentic_scenarios(scenario: str) -> N
     assert run.cfg.profiling_start_at == 1_800_000_000.0
 
 
+@pytest.mark.parametrize("unsafe_override", [False, True])
+@pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
+def test_steady_phase_starts_is_accepted_under_agentic_scenarios(
+    scenario: str, unsafe_override: bool
+) -> None:
+    """No scenario lock touches the PROFILING-start mode, like burst."""
+    run = _build_run(
+        scenario=scenario,
+        unsafe_override=unsafe_override,
+        extra={"ignore_eos": True},
+        profiling_overrides={"steady_phase_starts": True},
+    )
+    outcome = apply_scenario(run)
+    phase = run.cfg.get_profiling_phases()[0]
+    assert outcome.violations == []
+    assert phase.steady_phase_starts is True
+    assert phase.burst_phase_starts is False
+
+
 @pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
 def test_session_arrival_rate_is_a_valid_agentic_timing_shape(scenario: str) -> None:
     run = _build_run(

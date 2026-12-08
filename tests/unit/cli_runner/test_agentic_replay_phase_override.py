@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pathlib
 
+import pytest
+
 from aiperf.config.flags import CLIConfig
 from aiperf.config.flags.resolver import resolve_config
 
@@ -98,12 +100,52 @@ def test_agentic_replay_sibling_flags_override_yaml_profiling_phase() -> None:
     assert phase.trajectory_start_max_ratio == 0.9
 
 
+def _parse_cli_args(argv: list[str]) -> CLIConfig:
+    """Parse ``argv`` through cyclopts into a ``CLIConfig`` (no execution)."""
+    from cyclopts import App
+
+    captured: dict[str, CLIConfig] = {}
+    app = App(name="test_profile")
+
+    @app.default
+    def _runner(*, cli_config: CLIConfig) -> None:  # pragma: no cover - capture only
+        captured["cli"] = cli_config
+
+    try:
+        app(argv, exit_on_error=False)
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            raise
+    return captured["cli"]
+
+
+def test_steady_phase_starts_flag_parses_into_profiling_phase() -> None:
+    """``--steady-phase-starts`` reaches the profiling phase; burst stays off."""
+    cli = _parse_cli_args(["--steady-phase-starts"])
+    assert cli.steady_phase_starts is True
+    assert "steady_phase_starts" in cli.model_fields_set
+
+    cfg = resolve_config(cli, TEMPLATES_DIR / "minimal.yaml")
+    phase = _profiling_phase(cfg)
+    assert phase.steady_phase_starts is True
+    assert phase.burst_phase_starts is False
+    assert phase._steady_phase_starts_explicitly_set is True
+
+
+def test_steady_and_burst_phase_starts_are_mutually_exclusive() -> None:
+    """Both PROFILING-start modes at once are refused with a clear error."""
+    cli = _parse_cli_args(["--steady-phase-starts", "--burst-phase-starts"])
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        resolve_config(cli, TEMPLATES_DIR / "minimal.yaml")
+
+
 def test_no_agentic_flags_leaves_phase_defaults_intact() -> None:
     """Without the flags, the profiling phase keeps its defaults."""
     cfg = resolve_config(CLIConfig(), TEMPLATES_DIR / "minimal.yaml")
     phase = _profiling_phase(cfg)
     assert phase.agentic_cache_warmup_duration is None
     assert phase.burst_phase_starts is False
+    assert phase.steady_phase_starts is False
 
 
 _AGENTIC_WARMUP_PROFILING_YAML = """\

@@ -332,6 +332,22 @@ class BasePhaseConfig(AdaptiveScalePhaseMixin, BaseConfig):
         ),
     ]
 
+    steady_phase_starts: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="AGENTIC_REPLAY only: start each lane's PROFILING "
+            "phase at its own recorded gap instead of the phase-wide or "
+            "per-lane minimum. Each lane is anchored on the recorded end of "
+            "the last request it sent in warmup, on any stream of its "
+            "session tree, and each live stream sends its next request at "
+            "its recorded start minus that end, measured from the profiling "
+            "start, so the tree keeps its recorded spacing. Lanes that start a fresh trace begin at its first turn as "
+            "in the default mode. WARMUP dispatch is unchanged from the "
+            "default. Mutually exclusive with --burst-phase-starts.",
+        ),
+    ]
+
     system_idle_gap_cap_seconds: Annotated[
         float | None,
         Field(
@@ -396,6 +412,7 @@ class BasePhaseConfig(AdaptiveScalePhaseMixin, BaseConfig):
     _trajectory_start_min_ratio_explicitly_set: bool = False
     _trajectory_start_max_ratio_explicitly_set: bool = False
     _burst_phase_starts_explicitly_set: bool = False
+    _steady_phase_starts_explicitly_set: bool = False
     _system_idle_gap_cap_seconds_explicitly_set: bool = False
 
     # Subclasses set False to opt out (e.g. FixedSchedulePhase, where the
@@ -493,9 +510,22 @@ class BasePhaseConfig(AdaptiveScalePhaseMixin, BaseConfig):
         self._burst_phase_starts_explicitly_set = (
             "burst_phase_starts" in self.model_fields_set
         )
+        self._steady_phase_starts_explicitly_set = (
+            "steady_phase_starts" in self.model_fields_set
+        )
         self._system_idle_gap_cap_seconds_explicitly_set = (
             "system_idle_gap_cap_seconds" in self.model_fields_set
         )
+        return self
+
+    @model_validator(mode="after")
+    def validate_phase_start_mode(self) -> Self:
+        """Refuse two PROFILING-start anchors at once."""
+        if self.burst_phase_starts and self.steady_phase_starts:
+            raise ValueError(
+                "--burst-phase-starts and --steady-phase-starts are mutually "
+                "exclusive: pick one PROFILING-start mode."
+            )
         return self
 
     @model_validator(mode="after")

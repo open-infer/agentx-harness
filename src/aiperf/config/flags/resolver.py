@@ -702,7 +702,8 @@ def _apply_phase_loadgen_overrides(merged: dict[str, Any], cli: CLIConfig) -> No
     doesn't clobber the warmup ramp.
 
     The AGENTIC_REPLAY phase fields (``--agentic-cache-warmup-duration``,
-    ``--burst-phase-starts``, ``--failed-request-threshold``,
+    ``--burst-phase-starts``, ``--steady-phase-starts``,
+    ``--failed-request-threshold``,
     ``--trajectory-start-min/max-ratio``) live on ``BasePhaseConfig`` and
     are overlaid via the same converter helper the CLI-only path uses, so a
     ``-f scenario.yaml --agentic-cache-warmup-duration 30`` honors the

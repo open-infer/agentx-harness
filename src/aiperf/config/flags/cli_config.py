@@ -2317,6 +2317,25 @@ class CLIConfig(BaseConfig):
         ),
     ] = False
 
+    steady_phase_starts: Annotated[
+        bool,
+        Field(
+            description="AGENTIC_REPLAY only: start each lane's PROFILING "
+            "phase at its own recorded gap instead of the phase-wide or "
+            "per-lane minimum. Each lane is anchored on the recorded end of "
+            "the last request it sent in warmup, on any stream of its "
+            "session tree, and each live stream sends its next request at "
+            "its recorded start minus that end, measured from the profiling "
+            "start, so the tree keeps its recorded spacing. Lanes that start a fresh trace begin at its first turn as "
+            "in the default mode. WARMUP dispatch is unchanged from the "
+            "default. Mutually exclusive with --burst-phase-starts.",
+        ),
+        CLIParameter(
+            name=("--steady-phase-starts",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = False
+
     session_arrival_rate: Annotated[
         float | None,
         Field(

@@ -234,6 +234,7 @@ class TestCreditReturnBasicFlow:
             False,  # cancelled=False
             errored=False,
             is_child=False,  # agent_depth=0 root credit
+            cut_record_sent=False,
         )
 
     async def test_on_credit_return_checks_global_idle_after_dispatch(
@@ -264,6 +265,7 @@ class TestCreditReturnBasicFlow:
             True,  # cancelled=True
             errored=False,
             is_child=False,  # agent_depth=0 root credit
+            cut_record_sent=False,
         )
 
     async def test_on_credit_return_notifies_result_aware_strategy(
@@ -934,7 +936,11 @@ class TestEdgeCases:
         await registered_handler.on_credit_return("worker-1", credit_return)
 
         mock_progress.increment_returned.assert_called_once_with(
-            credit.is_final_turn, cancelled, errored=False, is_child=False
+            credit.is_final_turn,
+            cancelled,
+            errored=False,
+            is_child=False,
+            cut_record_sent=False,
         )
         if not first_token_sent:
             mock_concurrency.release_prefill_slot.assert_called_once()

@@ -121,6 +121,10 @@ class CreditReturn(
             channel (CommAddress.CREDIT_RETURN), where there is no ZMQ envelope
             identity; None on the ROUTER/DEALER path (identity comes from the
             envelope). Lets the router attribute the return to the right worker.
+        cut_record_sent: True if the worker handed the records pipeline an
+            export-only record of this request, cut off in flight at the
+            phase's hard stop. The phase counts them, so a consumer of the
+            export can tell whether every one reached it.
     """
 
     credit: Credit
@@ -131,6 +135,7 @@ class CreditReturn(
     inter_token_latency_ns: float | None = None
     output_sequence_length: int | None = None
     worker_id: str | None = None
+    cut_record_sent: bool = False
 
 
 class FirstToken(Struct, frozen=True, kw_only=True, tag_field="t", tag="ft"):

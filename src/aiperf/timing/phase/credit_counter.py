@@ -32,6 +32,7 @@ class CreditCounter:
         self._requests_completed: int = 0
         self._requests_cancelled: int = 0
         self._request_errors: int = 0
+        self._cut_records_sent: int = 0
         self._sent_sessions: int = 0
         self._completed_sessions: int = 0
         self._cancelled_sessions: int = 0
@@ -43,6 +44,7 @@ class CreditCounter:
         self._final_requests_completed: int | None = None
         self._final_requests_cancelled: int | None = None
         self._final_request_errors: int | None = None
+        self._final_cut_records_sent: int | None = None
         self._final_sent_sessions: int | None = None
         self._final_completed_sessions: int | None = None
         self._final_cancelled_sessions: int | None = None
@@ -149,6 +151,12 @@ class CreditCounter:
         return self._final_request_errors
 
     @property
+    def final_cut_records_sent(self) -> int | None:
+        """Final count of records exported for requests cut off in flight at
+        the phase's hard stop (frozen when phase completes)."""
+        return self._final_cut_records_sent
+
+    @property
     def final_sent_sessions(self) -> int | None:
         """Final sent sessions count (frozen when sending completes)."""
         return self._final_sent_sessions
@@ -179,6 +187,7 @@ class CreditCounter:
         self._final_cancelled_sessions = self._cancelled_sessions
         self._final_requests_cancelled = self._requests_cancelled
         self._final_request_errors = self._request_errors
+        self._final_cut_records_sent = self._cut_records_sent
 
     # =========================================================================
     # Atomic Operations (lock-free - no await between read and write)
@@ -299,6 +308,7 @@ class CreditCounter:
         errored: bool = False,
         *,
         is_child: bool = False,
+        cut_record_sent: bool = False,
     ) -> bool:
         """Atomically increment returned count and check phase completion.
 
@@ -321,11 +331,16 @@ class CreditCounter:
             is_child: True when ``credit.agent_depth > 0``. Session-level
                 counters are skipped for children; request-level counters
                 still tick.
+            cut_record_sent: True when the worker exported a record of the
+                request, cut off in flight at the phase's hard stop; bumps
+                ``_cut_records_sent``.
 
         Returns:
             True if ALL sent credits have now been returned or cancelled
             (phase sending must be complete for this to ever return True).
         """
+        if cut_record_sent:
+            self._cut_records_sent += 1
         if cancelled:
             self._requests_cancelled += 1
             if is_final_turn and not is_child:

@@ -373,6 +373,7 @@ class CreditCallbackHandler:
             credit_return.cancelled,
             errored=credit_return.error is not None,
             is_child=credit.agent_depth > 0,
+            cut_record_sent=credit_return.cut_record_sent,
         )
 
         # 2. Track prefill release if TTFT never arrived

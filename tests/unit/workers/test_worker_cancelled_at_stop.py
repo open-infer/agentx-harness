@@ -161,6 +161,7 @@ class TestCancelledAtStopRecord:
         assert isinstance(credit_return, CreditReturn)
         assert credit_return.cancelled is True
         assert credit_return.error is None
+        assert credit_return.cut_record_sent is True  # the phase counts it
         assert worker.task_stats.total == total_before
         assert (worker.task_stats.completed, worker.task_stats.failed) == (0, 0)
 
@@ -172,6 +173,7 @@ class TestCancelledAtStopRecord:
 
         pushed.assert_not_awaited()
         assert returned.call_args.args[0].cancelled is True
+        assert returned.call_args.args[0].cut_record_sent is False
 
     async def test_warmup_cancel_unchanged(self, worker: Worker) -> None:
         on_wire = asyncio.Event()
@@ -181,3 +183,4 @@ class TestCancelledAtStopRecord:
 
         pushed.assert_not_awaited()
         assert returned.call_args.args[0].cancelled is True
+        assert returned.call_args.args[0].cut_record_sent is False

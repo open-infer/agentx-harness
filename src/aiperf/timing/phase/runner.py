@@ -933,6 +933,10 @@ class PhaseRunner(TaskManagerMixin):
             f"cancelled={stats.final_requests_cancelled:,}, "
             f"errors={stats.final_request_errors:,}"
         )
+        if stats.final_cut_records_sent:
+            # records exported for requests cut off at the hard stop, so a
+            # reader of the export can tell whether every one reached it
+            parts.append(f"cut_records_sent={stats.final_cut_records_sent:,}")
         if stats.final_sent_sessions and stats.final_sent_sessions > 0:
             parts.append(
                 f"sessions: completed={stats.final_completed_sessions:,}, "

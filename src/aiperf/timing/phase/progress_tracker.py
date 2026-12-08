@@ -109,6 +109,7 @@ class PhaseProgressTracker:
         errored: bool = False,
         *,
         is_child: bool = False,
+        cut_record_sent: bool = False,
     ) -> bool:
         """Atomically increment returned count.
 
@@ -124,6 +125,8 @@ class PhaseProgressTracker:
                 real HTTP requests — but skip session-level bookkeeping
                 (``completed_sessions`` / ``cancelled_sessions``)
                 because children inherit the parent's session slot.
+            cut_record_sent: Whether the worker exported a record of the
+                request, cut off in flight at the phase's hard stop.
 
         Returns:
             True if ALL credits returned (this was the final return).
@@ -139,7 +142,11 @@ class PhaseProgressTracker:
         checking lifecycle.is_complete before calling this method.
         """
         return self._counter.increment_returned(
-            is_final_turn, cancelled, errored=errored, is_child=is_child
+            is_final_turn,
+            cancelled,
+            errored=errored,
+            is_child=is_child,
+            cut_record_sent=cut_record_sent,
         )
 
     def increment_prefill_released(self) -> None:
@@ -242,6 +249,7 @@ class PhaseProgressTracker:
             final_requests_completed=self._counter.final_requests_completed,
             final_requests_cancelled=self._counter.final_requests_cancelled,
             final_request_errors=self._counter.final_request_errors,
+            final_cut_records_sent=self._counter.final_cut_records_sent,
             final_sent_sessions=self._counter.final_sent_sessions,
             final_completed_sessions=self._counter.final_completed_sessions,
             final_cancelled_sessions=self._counter.final_cancelled_sessions,

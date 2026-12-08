@@ -920,6 +920,7 @@ class Worker(BaseComponentService, ProcessHealthMixin):
             inter_token_latency_ns=credit_context.inter_token_latency_ns,
             output_sequence_length=credit_context.output_sequence_length,
             worker_id=self.service_id,
+            cut_record_sent=credit_context.cut_record_sent,
         )
         self.execute_async(self.credit_return_push_client.send(credit_return))
         credit_context.returned = True
@@ -1000,6 +1001,7 @@ class Worker(BaseComponentService, ProcessHealthMixin):
                 inter_token_latency_ns=credit_context.inter_token_latency_ns,
                 output_sequence_length=credit_context.output_sequence_length,
                 worker_id=self.service_id,
+                cut_record_sent=credit_context.cut_record_sent,
             )
             await self.credit_return_push_client.send(credit_return)
             # Mark as returned AFTER send succeeds
@@ -1130,6 +1132,7 @@ class Worker(BaseComponentService, ProcessHealthMixin):
                     InferenceResultsMessage(service_id=self.service_id, record=record)
                 )
             )
+            credit_context.cut_record_sent = True
         except Exception as e:  # noqa: BLE001 - must not mask the cancellation
             self.exception(
                 f"Failed to export cancelled in-flight record for credit "

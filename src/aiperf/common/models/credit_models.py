@@ -104,6 +104,11 @@ class BasePhaseStats(AIPerfBaseModel):
         ge=0,
         description="The final number of requests that returned errors from the workers. If None, the phase has not completed.",
     )
+    final_cut_records_sent: int | None = Field(
+        default=None,
+        ge=0,
+        description="The final number of export-only records the workers sent for requests cut off in flight at the phase's hard stop (``cancelled_at_stop``). If None, the phase has not completed.",
+    )
     final_sent_sessions: int | None = Field(
         default=None,
         ge=0,

@@ -48,12 +48,17 @@ from aiperf.records.inference_result_parser import InferenceResultParser
 if TYPE_CHECKING:
     from aiperf.config.resolution.plan import BenchmarkRun
 
-_CANCELLED_AT_STOP_METRIC_TAGS: frozenset[str] = frozenset({"time_to_first_token"})
+_CANCELLED_AT_STOP_METRIC_TAGS: frozenset[str] = frozenset(
+    {"time_to_first_token", "inter_chunk_latency"}
+)
 """Metrics kept on a request cancelled in flight at the phase's hard stop.
 
-Only a first token that actually arrived before the cancel is a real
-measurement; latency, output length and throughput of a request that never
-finished would be fabricated from a truncated stream, so they are dropped."""
+Only what actually arrived before the cancel is a real measurement: the first
+token, and the gaps between the chunks that arrived. Latency, output length and
+throughput of a request that never finished would be fabricated from a
+truncated stream, so they are dropped. With the record's ``last_response_ns``
+(the last content chunk before the cut), the gaps let a consumer prove a stall:
+a gap, or the time from the last chunk to the cut, longer than its stall bound."""
 
 
 class RecordProcessor(PullClientMixin, BaseComponentService):
@@ -463,15 +468,28 @@ class RecordProcessor(PullClientMixin, BaseComponentService):
         The metadata carries the real start, the cancellation time and
         ``was_cancelled``; ``request_end_ns`` is None because the request never
         ended, and ``cancelled_at_stop`` tells the RecordsManager to route it to
-        the per-record export only. Of the metrics, only TTFT survives, and only
-        when a first token arrived before the cancel (see
-        ``_CANCELLED_AT_STOP_METRIC_TAGS``). No error: the stop is ours, not the
+        the per-record export only. Of the metrics, only TTFT and the
+        inter-chunk gaps survive, and only for chunks that arrived before the
+        cancel (see ``_CANCELLED_AT_STOP_METRIC_TAGS``); ``last_response_ns`` is
+        when the last content chunk arrived, None when none did. No error: the stop is ours, not the
         server's. Observers (raw/outputs export) are skipped.
         """
         parsed_record = await self.inference_result_parser.parse_request_record(record)
+        content = parsed_record.content_responses if not record.has_error else []
+        last_response_ns = (
+            compute_time_ns(record.timestamp_ns, record.start_perf_ns, content[-1].perf_ns)
+            if content
+            else None
+        )
         metadata = self._create_metric_record_metadata(
             record, message.service_id
-        ).model_copy(update={"request_end_ns": None, "cancelled_at_stop": True})
+        ).model_copy(
+            update={
+                "request_end_ns": None,
+                "cancelled_at_stop": True,
+                "last_response_ns": last_response_ns,
+            }
+        )
 
         metrics: dict[str, Any] = {}
         for record_type, producer in self._producers:

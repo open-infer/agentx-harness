@@ -64,8 +64,16 @@ def run(tmp_path: Path):
     )
 
 
-def _cancelled_in_flight_record(*, first_token: bool) -> RequestRecord:
-    """What the worker emits for a request cut off at the stop."""
+def _cancelled_in_flight_record(
+    *, first_token: bool, chunks_at_ms: tuple[int, ...] | None = None
+) -> RequestRecord:
+    """What the worker emits for a request cut off at the stop: one chunk at
+    the TTFT, or one per ``chunks_at_ms`` (ms from the start)."""
+    chunks = (
+        [START_PERF_NS + ms * 1_000_000 for ms in chunks_at_ms]
+        if chunks_at_ms is not None
+        else [START_PERF_NS + TTFT_NS] if first_token else []
+    )
     return RequestRecord(
         request_info=RecordContext(
             credit_num=7,
@@ -85,7 +93,7 @@ def _cancelled_in_flight_record(*, first_token: bool) -> RequestRecord:
         end_perf_ns=CANCEL_PERF_NS,
         cancellation_perf_ns=CANCEL_PERF_NS,
         status=200,
-        responses=[SSEMessage(perf_ns=START_PERF_NS + TTFT_NS)] if first_token else [],
+        responses=[SSEMessage(perf_ns=perf) for perf in chunks],
         error=None,
         cancelled_at_stop=True,
     )
@@ -215,13 +223,37 @@ class TestCancelledAtStopExport:
             assert row["metrics"] == {
                 "time_to_first_token": {"value": TTFT_NS / 1e6, "unit": "ms"}
             }
+            assert md["last_response_ns"] == START_NS + TTFT_NS
         else:
             assert row["metrics"] == {}
+            assert md.get("last_response_ns") is None
 
         # Post-run readers: the plot loader's model still parses the row, and
         # the search planner's pooled percentiles do not sample it.
         assert MetricRecordInfo.model_validate_json(lines[0]).metadata.was_cancelled
         assert _samples_from_jsonl(lines[0], "time_to_first_token") == []
+
+    async def test_a_stall_after_the_first_token_is_on_the_record(self, run) -> None:
+        """Chunks at 250, 300 and 350 ms, then nothing until the cut at 9 s: the
+        gaps that arrived and the last chunk's time are exported, so a consumer
+        can prove the stall (cut - last chunk) the TTFT alone hides."""
+        message = await _through_pipeline(
+            run, _cancelled_in_flight_record(first_token=True, chunks_at_ms=(250, 300, 350))
+        )
+        writer = RecordExportJSONLWriter(service_id="rm", run=run)
+        otel = MagicMock()
+        otel.process_record = AsyncMock()
+        async with aiperf_lifecycle(writer):
+            await RecordsManager._on_records(_records_manager(writer, otel), message)
+        (line,) = writer.output_file.read_bytes().splitlines()
+        row = orjson.loads(line)
+        assert row["metrics"]["inter_chunk_latency"] == {"value": [50.0, 50.0], "unit": "ms"}
+        assert row["metrics"]["time_to_first_token"] == {"value": 250.0, "unit": "ms"}
+        md = row["metadata"]
+        assert md["last_response_ns"] == START_NS + 350_000_000
+        assert md["cancellation_time_ns"] - md["last_response_ns"] == 8_650_000_000
+        # still export-only: the pooled percentiles never sample a cut record's gaps
+        assert _samples_from_jsonl(line, "inter_chunk_latency") == []
 
     async def test_forward_failure_is_dropped_not_counted(self, run) -> None:
         """A failure on the export-only path must never take the error-forward

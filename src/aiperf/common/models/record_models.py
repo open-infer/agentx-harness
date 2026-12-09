@@ -289,6 +289,14 @@ class MetricRecordMetadata(AIPerfBaseModel):
         "the overflow event doesn't show up in any user-facing metric, while the run "
         "still terminates cleanly.",
     )
+    last_response_ns: int | None = Field(
+        default=None,
+        ge=0,
+        description="The wall clock timestamp (time.time_ns) of the last content chunk a request cut off "
+        "at the phase's hard stop (``cancelled_at_stop``) received before the cut. With "
+        "``cancellation_time_ns`` it bounds the stall the request ended in. None for every other record, "
+        "and for a cut request that received no content.",
+    )
     cancelled_at_stop: bool | None = Field(
         default=None,
         description="True iff this request was still in flight when its credit was cancelled at the "

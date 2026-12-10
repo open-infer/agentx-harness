@@ -2336,6 +2336,26 @@ class CLIConfig(BaseConfig):
         ),
     ] = False
 
+    warmup_refusals_nonfatal: Annotated[
+        bool,
+        Field(
+            description="AGENTIC_REPLAY only: a WARMUP request the server "
+            "refuses with HTTP 429 or 503 is counted and skipped instead of "
+            "aborting the run. The refused turn counts as returned and its "
+            "trajectory carries on as after any other warmup return. Every "
+            "other warmup failure (another status, a connection error, a "
+            "timeout, a cancellation) still aborts the run. The total is "
+            "logged at the end of WARMUP as warmup_refusals_skipped=N and "
+            "exported as warmup_refusals_skipped in the aggregate JSON. For "
+            "deliberately oversubscribed windows against a server that sheds "
+            "load by design.",
+        ),
+        CLIParameter(
+            name=("--warmup-refusals-nonfatal",),
+            group=Groups.LOAD_GENERATOR,
+        ),
+    ] = False
+
     session_arrival_rate: Annotated[
         float | None,
         Field(

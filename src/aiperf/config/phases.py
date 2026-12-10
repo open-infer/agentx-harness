@@ -348,6 +348,20 @@ class BasePhaseConfig(AdaptiveScalePhaseMixin, BaseConfig):
         ),
     ]
 
+    warmup_refusals_nonfatal: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="AGENTIC_REPLAY only: a WARMUP request the server "
+            "refuses with HTTP 429 or 503 is counted and skipped instead of "
+            "aborting the run. The refused turn counts as returned and its "
+            "trajectory carries on as after any other warmup return. Every "
+            "other warmup failure (another status, a connection error, a "
+            "timeout, a cancellation) still aborts the run. Read off the "
+            "profiling phase, like the other agentic warmup knobs.",
+        ),
+    ]
+
     system_idle_gap_cap_seconds: Annotated[
         float | None,
         Field(

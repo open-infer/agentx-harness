@@ -35,7 +35,11 @@ Warmup-failure accumulation: terminal failures (``credit_return.error`` or
 WARMUP teardown, ``PhaseRunner`` calls ``report_warmup_failures()`` which
 raises ``TrajectoryWarmupFailedError`` if any failures were recorded. This
 aborts PROFILING so steady-state metrics aren't silently biased by a
-degraded trajectory pool.
+degraded trajectory pool. With ``--warmup-refusals-nonfatal`` a failure that
+is the server refusing the request (HTTP 429 or 503) is counted through
+``record_warmup_refusal`` instead: the refused turn was already handled as an
+ordinary warmup return, so its trajectory carries on, and the total is logged
+and exported at WARMUP end as ``warmup_refusals_skipped``.
 
 PROFILING: each stream resumes at its first turn at/after t*
 (``next_turn_index``) with a recorded offset on its tree's shared replay clock.
@@ -207,6 +211,7 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
             t.conversation_id for t in conversation_source.trajectories
         )
         self._failed_warmup_traces: list[str] = []
+        self._warmup_refusals_skipped = 0
         cache_warmup_duration = getattr(
             config, "agentic_cache_warmup_duration_sec", None
         )
@@ -296,6 +301,14 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         # burst.
         self._steady_phase_starts: bool = (
             getattr(profiling_phase, "steady_phase_starts", False) is True
+        )
+        # ``--warmup-refusals-nonfatal``: a WARMUP request refused with HTTP
+        # 429/503 is counted (``record_warmup_refusal``) instead of recorded
+        # as a terminal warmup failure. Read off the profiling phase, which
+        # carries every agentic knob; the synthesized warmup has no config of
+        # its own.
+        self._warmup_refusals_nonfatal: bool = (
+            getattr(profiling_phase, "warmup_refusals_nonfatal", False) is True
         )
         system_idle_cap_s = getattr(
             profiling_phase, "system_idle_gap_cap_seconds", None
@@ -2214,6 +2227,28 @@ class AgenticReplayStrategy(AIPerfLoggerMixin):
         attribution stays alongside the trajectory list itself.
         """
         self._failed_warmup_traces.append(trace_id)
+
+    @property
+    def warmup_refusals_nonfatal(self) -> bool:
+        """Whether a WARMUP 429/503 refusal is skipped rather than terminal."""
+        return self._warmup_refusals_nonfatal
+
+    @property
+    def warmup_refusals_skipped(self) -> int | None:
+        """WARMUP 429/503 refusals skipped so far; None unless the flag is on."""
+        return self._warmup_refusals_skipped if self._warmup_refusals_nonfatal else None
+
+    def record_warmup_refusal(self) -> int:
+        """Count a WARMUP request the server refused with HTTP 429 or 503.
+
+        Invoked by ``CreditCallbackHandler`` in place of
+        ``record_warmup_failure`` when ``--warmup-refusals-nonfatal`` is set.
+        The refused turn was already handled as an ordinary warmup return, so
+        its trajectory carries on; only the failure accounting is skipped.
+        Returns the running total.
+        """
+        self._warmup_refusals_skipped += 1
+        return self._warmup_refusals_skipped
 
     def report_warmup_failures(self) -> None:
         """Raise TrajectoryWarmupFailedError if any warmup credits failed terminally.

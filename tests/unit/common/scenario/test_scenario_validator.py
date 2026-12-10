@@ -139,6 +139,24 @@ def test_steady_phase_starts_is_accepted_under_agentic_scenarios(
     assert phase.burst_phase_starts is False
 
 
+@pytest.mark.parametrize("unsafe_override", [False, True])
+@pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
+def test_warmup_refusals_nonfatal_is_accepted_under_agentic_scenarios(
+    scenario: str, unsafe_override: bool
+) -> None:
+    """No scenario lock touches how warmup refusals are handled."""
+    run = _build_run(
+        scenario=scenario,
+        unsafe_override=unsafe_override,
+        extra={"ignore_eos": True},
+        profiling_overrides={"warmup_refusals_nonfatal": True},
+    )
+    outcome = apply_scenario(run)
+    phase = run.cfg.get_profiling_phases()[0]
+    assert outcome.violations == []
+    assert phase.warmup_refusals_nonfatal is True
+
+
 @pytest.mark.parametrize("scenario", ["inferencex-agentx-mvp", "agentx"])
 def test_session_arrival_rate_is_a_valid_agentic_timing_shape(scenario: str) -> None:
     run = _build_run(

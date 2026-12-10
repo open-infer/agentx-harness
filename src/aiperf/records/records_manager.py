@@ -533,6 +533,10 @@ class RecordsManager(PullClientMixin, BaseComponentService):
         # value for a specific phase. Used by analyzer paths that need
         # warmup vs profiling separation.
         self._phase_branch_stats: dict[CreditPhase, BranchStats] = {}
+        # WARMUP 429/503 refusals skipped under --warmup-refusals-nonfatal,
+        # from the WARMUP CreditPhaseCompleteMessage. None when the flag is
+        # off; spliced into ProfileResults for profile_export_aiperf.json.
+        self._warmup_refusals_skipped: int | None = None
         self._complete_credit_phases: set[CreditPhase] = set()
         self._credits_complete_received = False
         self._all_records_received_phases: set[CreditPhase] = set()
@@ -1236,6 +1240,8 @@ class RecordsManager(PullClientMixin, BaseComponentService):
         # Capture per-phase BranchStats for any phase that publishes them.
         if message.branch_stats is not None:
             self._phase_branch_stats[message.stats.phase] = message.branch_stats
+        if message.warmup_refusals_skipped is not None:
+            self._warmup_refusals_skipped = message.warmup_refusals_skipped
         if message.stats.phase == CreditPhase.PROFILING:
             # Capture the BranchStats snapshot so it flows into
             # ProfileResults when the records pipeline finalizes.
@@ -2329,6 +2335,9 @@ class RecordsManager(PullClientMixin, BaseComponentService):
                 successful_request_count=phase_stats.success_records,
                 error_request_count=phase_stats.error_records,
                 branch_stats=self._latest_branch_stats
+                if phase == CreditPhase.PROFILING
+                else None,
+                warmup_refusals_skipped=self._warmup_refusals_skipped
                 if phase == CreditPhase.PROFILING
                 else None,
                 context_overflow_count=self._skipped_context_overflow_counts_by_phase.get(

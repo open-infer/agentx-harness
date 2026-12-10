@@ -36,6 +36,10 @@ if TYPE_CHECKING:
 
 _logger = AIPerfLogger(__name__)
 
+# HTTP statuses a load-shedding server refuses a request with. Under
+# ``--warmup-refusals-nonfatal`` a WARMUP failure with one of these is skipped.
+_WARMUP_REFUSAL_STATUSES = frozenset({429, 503})
+
 
 @dataclass(slots=True)
 class PhaseCallbackContext:
@@ -261,6 +265,42 @@ class CreditCallbackHandler:
             lambda: f"Registered callback handler for phase {phase} key={key}"
         )
 
+    @staticmethod
+    def _skip_warmup_refusal(
+        credit: Credit,
+        credit_return: CreditReturn,
+        handler: PhaseCallbackContext,
+    ) -> bool:
+        """Count, rather than fail on, a WARMUP request the server refused.
+
+        Under ``--warmup-refusals-nonfatal`` a server that sheds load answers
+        some warmup requests with HTTP 429 or 503 by design, and that shedding
+        is what an oversubscribed window measures. Such a refusal is counted
+        on the strategy and logged instead of recorded as a terminal warmup
+        failure. The strategy has already handled the return like any other
+        warmup return, so the trajectory carries on. Every other failure (a
+        cancellation, another status, an error without a status such as a
+        connection error) stays terminal. Duck-typed like
+        ``record_warmup_failure``; ``is True`` keeps a mocked strategy on the
+        default (terminal) path.
+        """
+        if (
+            credit_return.cancelled
+            or credit_return.error_code not in _WARMUP_REFUSAL_STATUSES
+            or getattr(handler.strategy, "warmup_refusals_nonfatal", False) is not True
+        ):
+            return False
+        skipped = handler.strategy.record_warmup_refusal()
+        status = credit_return.error_code
+        _logger.info(
+            lambda: (
+                f"Warmup request for trace {credit.conversation_id} refused "
+                f"with HTTP {status}; skipped, not a terminal warmup failure "
+                f"(--warmup-refusals-nonfatal, {skipped} so far)"
+            )
+        )
+        return True
+
     async def _handle_warmup_failure(
         self,
         credit: Credit,
@@ -293,6 +333,10 @@ class CreditCallbackHandler:
         in-flight warmup and drives a clean records-manager + system-controller
         shutdown. Fired at most once; on broadcast failure the trigger flag resets
         so a later return retries and the teardown backstop can still surface it.
+
+        Under ``--warmup-refusals-nonfatal`` an HTTP 429/503 refusal is counted
+        instead and neither records a failure nor aborts
+        (``_skip_warmup_refusal``).
         """
         if not (
             phase == CreditPhase.WARMUP
@@ -302,6 +346,8 @@ class CreditCallbackHandler:
             return
         record_warmup_failure = getattr(handler.strategy, "record_warmup_failure", None)
         if record_warmup_failure is None:
+            return
+        if self._skip_warmup_refusal(credit, credit_return, handler):
             return
         record_warmup_failure(credit.conversation_id)
         if self._on_warmup_abort is None or self._warmup_abort_triggered:

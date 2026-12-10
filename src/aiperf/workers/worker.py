@@ -119,6 +119,13 @@ def _phase_needs_first_token_callback(phase) -> bool:
 _logger = AIPerfLogger(__name__)
 
 
+def _error_code(error: str | ErrorDetails | None) -> int | None:
+    """The error's code for the credit return: the HTTP status of a refused
+    request, None for an error without one (a bare string, a connection error).
+    """
+    return error.code if isinstance(error, ErrorDetails) else None
+
+
 def _error_message(error: str | ErrorDetails | None) -> str | None:
     """Extract the human error text for overflow substring matching.
 
@@ -921,6 +928,7 @@ class Worker(BaseComponentService, ProcessHealthMixin):
             output_sequence_length=credit_context.output_sequence_length,
             worker_id=self.service_id,
             cut_record_sent=credit_context.cut_record_sent,
+            error_code=_error_code(credit_context.error),
         )
         self.execute_async(self.credit_return_push_client.send(credit_return))
         credit_context.returned = True
@@ -1002,6 +1010,7 @@ class Worker(BaseComponentService, ProcessHealthMixin):
                 output_sequence_length=credit_context.output_sequence_length,
                 worker_id=self.service_id,
                 cut_record_sent=credit_context.cut_record_sent,
+                error_code=_error_code(credit_context.error),
             )
             await self.credit_return_push_client.send(credit_return)
             # Mark as returned AFTER send succeeds

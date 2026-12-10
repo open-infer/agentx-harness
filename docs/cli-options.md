@@ -1129,6 +1129,11 @@ AGENTIC_REPLAY only: collapse the WARMUP-start and PROFILING-start dispatches in
 AGENTIC_REPLAY only: start each lane's PROFILING phase at its own recorded gap instead of the phase-wide or per-lane minimum. Each lane is anchored on the recorded end of the last request it sent in warmup, on any stream of its session tree, and each live stream sends its next request at its recorded start minus that end, measured from the profiling start, so the tree keeps its recorded spacing. Lanes that start a fresh trace begin at its first turn as in the default mode. WARMUP dispatch is unchanged from the default. Mutually exclusive with --burst-phase-starts.
 <br/>_Flag (no value required)_
 
+#### `--warmup-refusals-nonfatal`
+
+AGENTIC_REPLAY only: a WARMUP request the server refuses with HTTP 429 or 503 is counted and skipped instead of aborting the run. The refused turn counts as returned and its trajectory carries on as after any other warmup return. Every other warmup failure (another status, a connection error, a timeout, a cancellation) still aborts the run. The total is logged at the end of WARMUP as warmup_refusals_skipped=N and exported as warmup_refusals_skipped in the aggregate JSON. For deliberately oversubscribed windows against a server that sheds load by design.
+<br/>_Flag (no value required)_
+
 #### `--session-arrival-rate` `<float>`
 
 AGENTIC_REPLAY only: start new sessions open-loop at this many sessions per second on a Poisson schedule seeded by --random-seed, instead of recycling each finished lane into a fresh session. Turns within a session stay closed-loop with their recorded think time. The --concurrency warmed trajectory lanes still resume at PROFILING start but are not replaced when they finish, and the session concurrency cap is lifted so a scheduled start never waits for a slot.
@@ -2724,6 +2729,11 @@ AGENTIC_REPLAY only: collapse the WARMUP-start and PROFILING-start dispatches in
 #### `--steady-phase-starts`
 
 AGENTIC_REPLAY only: start each lane's PROFILING phase at its own recorded gap instead of the phase-wide or per-lane minimum. Each lane is anchored on the recorded end of the last request it sent in warmup, on any stream of its session tree, and each live stream sends its next request at its recorded start minus that end, measured from the profiling start, so the tree keeps its recorded spacing. Lanes that start a fresh trace begin at its first turn as in the default mode. WARMUP dispatch is unchanged from the default. Mutually exclusive with --burst-phase-starts.
+<br/>_Flag (no value required)_
+
+#### `--warmup-refusals-nonfatal`
+
+AGENTIC_REPLAY only: a WARMUP request the server refuses with HTTP 429 or 503 is counted and skipped instead of aborting the run. The refused turn counts as returned and its trajectory carries on as after any other warmup return. Every other warmup failure (another status, a connection error, a timeout, a cancellation) still aborts the run. The total is logged at the end of WARMUP as warmup_refusals_skipped=N and exported as warmup_refusals_skipped in the aggregate JSON. For deliberately oversubscribed windows against a server that sheds load by design.
 <br/>_Flag (no value required)_
 
 #### `--session-arrival-rate` `<float>`

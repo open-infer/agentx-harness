@@ -1166,3 +1166,27 @@ class TestProfilingStartMetadata:
         mock_results.start_ns = 1_800_000_000_003_500_000
         raw = await _export_raw(mock_results, _profiling_start_cfg())
         assert "profiling_start" not in (raw.get("metadata") or {})
+
+
+class TestWarmupRefusalsSkipped:
+    """``--warmup-refusals-nonfatal`` exports its count as a top-level key."""
+
+    @pytest.mark.asyncio
+    async def test_count_is_a_top_level_key(self, mock_results) -> None:
+        mock_results.warmup_refusals_skipped = 3
+        raw = await _export_raw(mock_results, _profiling_start_cfg())
+        assert raw["warmup_refusals_skipped"] == 3
+        assert JsonExportData.model_validate(raw).warmup_refusals_skipped == 3
+
+    @pytest.mark.asyncio
+    async def test_zero_is_exported(self, mock_results) -> None:
+        """With the flag on and nothing refused, the key still says 0."""
+        mock_results.warmup_refusals_skipped = 0
+        raw = await _export_raw(mock_results, _profiling_start_cfg())
+        assert raw["warmup_refusals_skipped"] == 0
+
+    @pytest.mark.asyncio
+    async def test_absent_without_the_flag(self, mock_results) -> None:
+        mock_results.warmup_refusals_skipped = None
+        raw = await _export_raw(mock_results, _profiling_start_cfg())
+        assert "warmup_refusals_skipped" not in raw

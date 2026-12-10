@@ -115,6 +115,9 @@ _ROUTED_OUTSIDE_SECTIONS: frozenset[str] = frozenset(
         "agentic_cache_warmup_duration",
         "agentic_warmup_grace_period",
         "warmup_requests_per_lane",
+        # a profiling-phase field despite its prefix: kept out of
+        # LOADGEN_FIELDS, whose warmup_* entries are routed to a warmup phase
+        "warmup_refusals_nonfatal",
         # publishing targets, via build_mlflow / build_otel /
         # build_network_latency -- the builders the CLI-only converter has
         # always used, now called by build_cli_overrides too

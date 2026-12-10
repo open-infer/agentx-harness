@@ -525,6 +525,15 @@ class ProfileResults(AIPerfBaseModel):
         "runs. Forwarded to profile_export_aiperf.json under the "
         "``branch_stats`` key when present.",
     )
+    warmup_refusals_skipped: int | None = Field(
+        default=None,
+        ge=0,
+        description="WARMUP requests the server refused with HTTP 429 or 503 "
+        "that were skipped instead of aborting the run "
+        "(``--warmup-refusals-nonfatal``). None when the flag is off. "
+        "Forwarded to profile_export_aiperf.json under the "
+        "``warmup_refusals_skipped`` key when present.",
+    )
     context_overflow_count: int = Field(
         default=0,
         ge=0,

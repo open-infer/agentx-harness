@@ -351,6 +351,15 @@ class JsonExportData(AIPerfBaseModel):
     error_summary: list[ErrorDetailsCount] | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
+    warmup_refusals_skipped: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "WARMUP requests the server refused with HTTP 429 or 503 that were "
+            "skipped instead of aborting the run (--warmup-refusals-nonfatal). "
+            "Present only when that flag is on."
+        ),
+    )
     branch_stats: BranchStats | None = Field(
         default=None,
         description=(

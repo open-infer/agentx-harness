@@ -1199,10 +1199,35 @@ class PhaseRunner(TaskManagerMixin):
                 )
             stats = self._create_final_stats()
             self.notice(self._format_phase_complete(stats))
+            warmup_refusals_skipped = self._warmup_refusals_skipped(strategy)
+            if warmup_refusals_skipped is not None:
+                # One line per run, for a driver to grep from the log.
+                self.info(
+                    f"Warmup refusals skipped (HTTP 429/503 under "
+                    f"--warmup-refusals-nonfatal): "
+                    f"warmup_refusals_skipped={warmup_refusals_skipped}"
+                )
             await self._phase_publisher.publish_progress(stats)
             await self._phase_publisher.publish_phase_complete(
-                stats, branch_stats=self._snapshot_branch_stats()
+                stats,
+                branch_stats=self._snapshot_branch_stats(),
+                warmup_refusals_skipped=warmup_refusals_skipped,
             )
+
+    def _warmup_refusals_skipped(
+        self, strategy: TimingStrategyProtocol | None
+    ) -> int | None:
+        """The WARMUP strategy's skipped 429/503 refusal count, or None.
+
+        None outside WARMUP and when ``--warmup-refusals-nonfatal`` is off.
+        Duck-typed: only AgenticReplayStrategy exposes the count.
+        """
+        if self._config.phase != CreditPhase.WARMUP:
+            return None
+        skipped = getattr(strategy, "warmup_refusals_skipped", None)
+        if isinstance(skipped, bool) or not isinstance(skipped, int):
+            return None
+        return skipped
 
     def _release_stuck_slots(self) -> None:
         """Release concurrency slots for credits that will never return."""

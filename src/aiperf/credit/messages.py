@@ -61,6 +61,15 @@ class CreditPhaseCompleteMessage(BaseServiceMessage):
         "RecordsManager forwards this to ProfileResults so the JSON "
         "exporter can splice it into profile_export_aiperf.json.",
     )
+    warmup_refusals_skipped: int | None = Field(
+        default=None,
+        ge=0,
+        description="WARMUP requests the server refused with HTTP 429 or 503 "
+        "that were skipped instead of aborting the run "
+        "(``--warmup-refusals-nonfatal``). Set only on the WARMUP phase's "
+        "message and only when the flag is on; None otherwise. RecordsManager "
+        "forwards it to ProfileResults for profile_export_aiperf.json.",
+    )
 
 
 class CreditsCompleteMessage(BaseServiceMessage):
@@ -125,6 +134,11 @@ class CreditReturn(
             export-only record of this request, cut off in flight at the
             phase's hard stop. The phase counts them, so a consumer of the
             export can tell whether every one reached it.
+        error_code: The failed request's error code (``ErrorDetails.code``),
+            the HTTP status when the server answered with one. None on success
+            or when the error carried no code. Lets the timing side tell a
+            server refusal (429, 503) from other failures without parsing
+            ``error``.
     """
 
     credit: Credit
@@ -136,6 +150,7 @@ class CreditReturn(
     output_sequence_length: int | None = None
     worker_id: str | None = None
     cut_record_sent: bool = False
+    error_code: int | None = None
 
 
 class FirstToken(Struct, frozen=True, kw_only=True, tag_field="t", tag="ft"):

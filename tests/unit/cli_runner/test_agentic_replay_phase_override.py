@@ -132,6 +132,20 @@ def test_steady_phase_starts_flag_parses_into_profiling_phase() -> None:
     assert phase._steady_phase_starts_explicitly_set is True
 
 
+def test_warmup_refusals_nonfatal_flag_parses_into_profiling_phase() -> None:
+    """``--warmup-refusals-nonfatal`` reaches the profiling phase, which the
+    agentic replay strategy reads it from; it defaults off."""
+    cli = _parse_cli_args(["--warmup-refusals-nonfatal"])
+    assert cli.warmup_refusals_nonfatal is True
+    assert "warmup_refusals_nonfatal" in cli.model_fields_set
+
+    cfg = resolve_config(cli, TEMPLATES_DIR / "minimal.yaml")
+    assert _profiling_phase(cfg).warmup_refusals_nonfatal is True
+
+    default = resolve_config(CLIConfig(), TEMPLATES_DIR / "minimal.yaml")
+    assert _profiling_phase(default).warmup_refusals_nonfatal is False
+
+
 def test_steady_and_burst_phase_starts_are_mutually_exclusive() -> None:
     """Both PROFILING-start modes at once are refused with a clear error."""
     cli = _parse_cli_args(["--steady-phase-starts", "--burst-phase-starts"])

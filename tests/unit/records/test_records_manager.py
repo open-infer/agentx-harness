@@ -1046,6 +1046,7 @@ def _create_manager_for_timing_dispatch() -> RecordsManager:
     manager._complete_credit_phases = set()
     manager._phase_branch_stats = {}
     manager._latest_branch_stats = None
+    manager._warmup_refusals_skipped = None
     manager._dispatch_record = AsyncMock(return_value=[])
     manager.info = MagicMock()
     manager.notice = MagicMock()
@@ -1248,6 +1249,37 @@ class TestRecordsManagerTimingDispatch:
         )
 
     @pytest.mark.asyncio
+    async def test_warmup_phase_complete_carries_warmup_refusals_skipped(
+        self,
+    ) -> None:
+        """The WARMUP message's skipped-refusal count is kept for the export;
+        a message without one (the flag off, or PROFILING) leaves it alone."""
+        manager = _create_manager_for_timing_dispatch()
+        manager._records_tracker.check_and_set_all_records_received_for_phase.return_value = False
+        warmup_stats = _create_credit_phase_stats().model_copy(
+            update={"phase": CreditPhase.WARMUP}
+        )
+
+        await manager._on_credit_phase_complete(
+            CreditPhaseCompleteMessage(
+                service_id="timing-manager",
+                stats=warmup_stats,
+                warmup_refusals_skipped=5,
+            )
+        )
+        assert manager._warmup_refusals_skipped == 5
+
+        manager._records_tracker.create_stats_for_phase.return_value = MagicMock(
+            total_records=0, final_requests_completed=None
+        )
+        await manager._on_credit_phase_complete(
+            CreditPhaseCompleteMessage(
+                service_id="timing-manager", stats=_create_credit_phase_stats()
+            )
+        )
+        assert manager._warmup_refusals_skipped == 5
+
+    @pytest.mark.asyncio
     async def test_on_metric_records_after_phase_complete_finalization_observes_branch_stats(
         self,
     ) -> None:
@@ -1441,6 +1473,8 @@ class TestRecordsManagerAnalyzerMetrics:
         manager.exception = MagicMock()
         manager.service_id = "records-manager-test"
         manager._latest_branch_stats = None
+        # From the WARMUP phase-complete message under --warmup-refusals-nonfatal.
+        manager._warmup_refusals_skipped = 2
         manager.publish = AsyncMock()
         manager._skipped_context_overflow_counts_by_phase = {
             CreditPhase.WARMUP: 0,
@@ -1526,6 +1560,7 @@ class TestRecordsManagerAnalyzerMetrics:
         assert result.results.completed == success_count + error_count
         assert result.results.successful_request_count == success_count
         assert result.results.error_request_count == error_count
+        assert result.results.warmup_refusals_skipped == 2
         assert result.results.was_cancelled is cancelled
         assert len(result.results.records) == len(summary_metrics) + len(
             analyzer_metrics

@@ -247,12 +247,19 @@ class MetricsJsonExporter(MetricsBaseExporter):
     def _splice_run_level_aggregates(self, export_data: JsonExportData) -> None:
         """Attach optional run-level aggregates that live on ``ProfileResults``
         outside the metric dict. Each is omitted from the export (``exclude_none``)
-        when absent: ``branch_stats`` on non-DAG runs, the pooled spec-decode
+        when absent: ``branch_stats`` on non-DAG runs, ``warmup_refusals_skipped``
+        without ``--warmup-refusals-nonfatal``, the pooled spec-decode
         acceptance histogram when spec decode is off.
         """
         branch_stats = getattr(self._results, "branch_stats", None)
         if branch_stats is not None:
             export_data.branch_stats = branch_stats
+
+        warmup_refusals_skipped = getattr(
+            self._results, "warmup_refusals_skipped", None
+        )
+        if isinstance(warmup_refusals_skipped, int):
+            export_data.warmup_refusals_skipped = warmup_refusals_skipped
 
         spec_decode_histogram = getattr(
             self._results, "pooled_spec_decode_acceptance_histogram", None

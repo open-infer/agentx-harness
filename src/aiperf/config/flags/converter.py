@@ -506,6 +506,12 @@ def _apply_scenario_defaults(cli: CLIConfig) -> CLIConfig:
     from aiperf.common.scenario import get_scenario
 
     if not cli.scenario:
+        if cli.no_cache_pressure_warmup:
+            # loud rather than a no-op: without a scenario there is no warmup default to drop
+            raise ValueError(
+                "--no-cache-pressure-warmup drops a --scenario's cache-pressure warmup; "
+                "without --scenario there is none (leave --warmup-requests-per-lane unset)."
+            )
         return cli
     spec = get_scenario(cli.scenario)
     if not spec.cli_defaults:
@@ -524,6 +530,17 @@ def _apply_scenario_defaults(cli: CLIConfig) -> CLIConfig:
     if "gpu_telemetry" in cli.model_fields_set:
         defaults.pop("no_gpu_telemetry", None)
     if cli.agentic_cache_warmup_duration is not None:
+        defaults.pop("warmup_requests_per_lane", None)
+    if cli.no_cache_pressure_warmup:
+        # primers only: no request budget from the scenario, and none asked for
+        if (
+            cli.warmup_requests_per_lane is not None
+            or cli.agentic_cache_warmup_duration is not None
+        ):
+            raise ValueError(
+                "--no-cache-pressure-warmup is mutually exclusive with "
+                "--warmup-requests-per-lane and --agentic-cache-warmup-duration."
+            )
         defaults.pop("warmup_requests_per_lane", None)
     return cli.model_copy(update=defaults)
 

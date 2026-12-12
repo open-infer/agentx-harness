@@ -173,3 +173,60 @@ def test_resolve_config_file_cli_scenario_injects_ignore_eos(tmp_path: Path) -> 
     apply_scenario(run)
 
     assert run.cfg.endpoint.extra["ignore_eos"] is True
+
+
+@pytest.fixture
+def pressure_preset(monkeypatch: pytest.MonkeyPatch) -> str:
+    scenario = get_scenario("inferencex-agentx-mvp").model_copy(
+        update={
+            "name": "test-pressure",
+            "cli_defaults": {"warmup_requests_per_lane": 10},
+        }
+    )
+    monkeypatch.setitem(SCENARIOS, scenario.name, scenario)
+    return scenario.name
+
+
+def test_no_cache_pressure_warmup_drops_the_scenario_request_budget(
+    pressure_preset: str,
+) -> None:
+    from aiperf.config.flags.converter import _apply_scenario_defaults
+
+    base = {"scenario": pressure_preset, "model_names": ["test-model"]}
+    assert _apply_scenario_defaults(CLIConfig(**base)).warmup_requests_per_lane == 10
+    primers_only = _apply_scenario_defaults(
+        CLIConfig(**base, no_cache_pressure_warmup=True)
+    )
+    assert primers_only.warmup_requests_per_lane is None
+    assert primers_only.agentic_cache_warmup_duration is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        param({"warmup_requests_per_lane": 4}, id="request-budget"),
+        param({"agentic_cache_warmup_duration": 30.0}, id="duration"),
+    ],
+)
+def test_no_cache_pressure_warmup_refuses_an_explicit_pressure_warmup(
+    pressure_preset: str, extra: dict
+) -> None:
+    from aiperf.config.flags.converter import _apply_scenario_defaults
+
+    cli = CLIConfig(
+        scenario=pressure_preset,
+        model_names=["test-model"],
+        no_cache_pressure_warmup=True,
+        **extra,
+    )
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        _apply_scenario_defaults(cli)
+
+
+def test_no_cache_pressure_warmup_without_a_scenario_is_loud() -> None:
+    from aiperf.config.flags.converter import _apply_scenario_defaults
+
+    with pytest.raises(ValueError, match="without --scenario"):
+        _apply_scenario_defaults(
+            CLIConfig(model_names=["test-model"], no_cache_pressure_warmup=True)
+        )

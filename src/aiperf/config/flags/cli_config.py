@@ -2568,6 +2568,22 @@ class CLIConfig(BaseConfig):
         ),
     ] = None
 
+    no_cache_pressure_warmup: Annotated[
+        bool,
+        Field(
+            description="AGENTIC_REPLAY only: warm up with the mandatory "
+            "snapshot primers alone and no cache-pressure requests, so the "
+            "cache's state at profiling start comes from the measured load "
+            "itself. A scenario's --warmup-requests-per-lane default is not "
+            "applied. Mutually exclusive with --warmup-requests-per-lane and "
+            "--agentic-cache-warmup-duration.",
+        ),
+        CLIParameter(
+            name=("--no-cache-pressure-warmup",),
+            group=Groups.WARMUP,
+        ),
+    ] = False
+
     agentic_warmup_grace_period: Annotated[
         float | None,
         Field(

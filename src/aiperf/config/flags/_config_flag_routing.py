@@ -413,6 +413,9 @@ UNROUTED_UNDER_CONFIG: frozenset[str] = frozenset(
         # which this path does not rebuild. Both need their own routing.
         "sweep_type",
         "disable_auto_fixed_schedule",
+        # Drops a --scenario's CLI preset (_apply_scenario_defaults), which a
+        # config file does not apply: there, leave warmup_requests_per_lane unset.
+        "no_cache_pressure_warmup",
         # ----- loadgen: ramps, pacing, cancellation -----
     }
 )
